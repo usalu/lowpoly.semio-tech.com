@@ -1,0 +1,29 @@
+{
+ "schema": "semio.web.packed-files/v1",
+ "files": [
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm",
+   "bytes": 144494758,
+   "sha256": "2eca98d4156ee22ed527a84bf0bf9d82e675d77acf2b13975f22f68a58573e2c",
+   "encoding": "gzip",
+   "encodedBytes": 22686828,
+   "parts": [
+    {
+     "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.000",
+     "bytes": 8388608,
+     "sha256": "7a651678281892448abe88a3a918c5ca842628707bafc2de0e54c5f9f471af2c"
+    },
+    {
+     "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.001",
+     "bytes": 8388608,
+     "sha256": "c7584a26fb7941e84f3524ec2b3a321c2cc31b08ff598b4442c42b7ab5faa811"
+    },
+    {
+     "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.002",
+     "bytes": 5909612,
+     "sha256": "d5056e08f4cff49300e89a523a3c2320bd19c22cd7e10654de8c79086da1600e"
+    }
+   ]
+  }
+ ]
+}

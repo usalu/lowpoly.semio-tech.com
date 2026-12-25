@@ -1,0 +1,1030 @@
+{
+ "version": 1,
+ "files": [
+  {
+   "path": ".nojekyll",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "path": "404.html",
+   "bytes": 11586,
+   "sha256": "9f961fdfe7f515b3c1f431cebbd523034d1e257c8ce107c6a71692c464219cc2"
+  },
+  {
+   "path": "favicon.ico",
+   "bytes": 840,
+   "sha256": "a54bfa1076d71cc4f34810cc64506b52deb537ad3a07589ca1a1a4c07ed96399"
+  },
+  {
+   "path": "favicon.svg",
+   "bytes": 782,
+   "sha256": "912c1dd47473c023facf1635ff1ad21edb4a5811dd5cf91f640327282c1825f9"
+  },
+  {
+   "path": "index.html",
+   "bytes": 17410,
+   "sha256": "0c7ac200185d8120fba8aedd3b0a1046b56020f6644fac22d918314e0e5b37f0"
+  },
+  {
+   "path": "renderer-modules/canvas-fonts/🔤️MapLabelSans.ttf",
+   "bytes": 26772,
+   "sha256": "6e9112853217f39bc753c94ab0f16fd7dc57fa56003cfb981b0bb7b0c514487f"
+  },
+  {
+   "path": "renderer-modules/compiler-fonts/⌨️LibertinusMono-Regular.otf",
+   "bytes": 59264,
+   "sha256": "c1872d14ecedecc5fbf069ebd778a242c5f20f2687c5443f3409ff0a3b945d0d"
+  },
+  {
+   "path": "renderer-modules/compiler-fonts/📖️LibertinusSerif-Regular.otf",
+   "bytes": 337132,
+   "sha256": "fcf06307a77367394fcb0ccb241e59eea70dba3d732be309647611224679c733"
+  },
+  {
+   "path": "renderer-modules/compiler-fonts/🔤️NotoColorEmoji-subset.ttf",
+   "bytes": 152308,
+   "sha256": "ec69d141e4276776e952ecc10a5bd02f9282c96928de1787c25012fb2a18fb02"
+  },
+  {
+   "path": "renderer-modules/compiler-fonts/🖋️LibertinusSerif-Italic.otf",
+   "bytes": 332312,
+   "sha256": "9a393d63d6e05f620d3dc0190dfd35a8ede58c0808cf0fc9de7fcb9c723e4c24"
+  },
+  {
+   "path": "renderer-modules/compiler-fonts/🧮️LibertinusMath-Regular.otf",
+   "bytes": 588848,
+   "sha256": "ded714b0d3808af527438ed7a85f16933133f66a12104c4a83db4cc248888011"
+  },
+  {
+   "path": "renderer-modules/emoji-fallback/🔤️outline.ttf",
+   "bytes": 888960,
+   "sha256": "eb77128c4f169a4790e48f8040b22ae310ae74ef9ef6bf8066664e375190a4f4"
+  },
+  {
+   "path": "renderer-modules/icon-pack/🔣️.json",
+   "bytes": 883543,
+   "sha256": "72989cc5ce76f070972f1b0a1712d330d3ccbe5d267317a6167e04ece1fe25c4"
+  },
+  {
+   "path": "renderer-modules/package-assets/🧰️framework/🔨️modules/📚️compiler/🌍️world/🔤️fonts/🔤️NotoColorEmoji-subset.ttf",
+   "bytes": 152308,
+   "sha256": "ec69d141e4276776e952ecc10a5bd02f9282c96928de1787c25012fb2a18fb02"
+  },
+  {
+   "path": "renderer-modules/package-assets/🧰️framework/🔨️modules/🖼️assets/🔣️icons/🤖️generated/🔤️shortcodes/🔣️.json",
+   "bytes": 883543,
+   "sha256": "72989cc5ce76f070972f1b0a1712d330d3ccbe5d267317a6167e04ece1fe25c4"
+  },
+  {
+   "path": "renderer-modules/package-assets/🧰️framework/🔨️modules/🖼️canvas/🖼️assets/🔤️MapLabelSans.ttf",
+   "bytes": 26772,
+   "sha256": "6e9112853217f39bc753c94ab0f16fd7dc57fa56003cfb981b0bb7b0c514487f"
+  },
+  {
+   "path": "site/icon.svg",
+   "bytes": 564,
+   "sha256": "55eab74bbfb2617d9eee5b9913e5d584c62a8651d77edf28ab7be02fb2bd07c5"
+  },
+  {
+   "path": "site/lowpoly.svg",
+   "bytes": 844,
+   "sha256": "f7a1a1948049ee269583ca66eecb188f4c5dff08c5a0f52d458de979840acc39"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-capabilities.d.ts",
+   "bytes": 641,
+   "sha256": "75482da586a92375aa702d6929fef30874aba724d176dd4e08e24689ff7d836a"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-checkpoint.d.ts",
+   "bytes": 228,
+   "sha256": "597f60e47dc8169fa7471f3d6a2d3a80fb8f84ee70d039491ee1a0a296bbe032"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-codec.d.ts",
+   "bytes": 3241,
+   "sha256": "7f73b1715f08c617473611baf78ca3dd1920ed35e4383d0714eb8886814e8049"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-describe.d.ts",
+   "bytes": 106,
+   "sha256": "8c227bfeedacf5aeeb942f35e63a444188ab6dc7afc4a813adf62b61f74be123"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-effects.d.ts",
+   "bytes": 15116,
+   "sha256": "68125883fdf5376289a8749d191d0947ced5c4a2904da1ed029201f10e777d43"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-events.d.ts",
+   "bytes": 10471,
+   "sha256": "fd29595dc8905b4d75736acd519efe50d0b3dcb5bbb822039e0a6835d017304b"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-instance-lifetime.d.ts",
+   "bytes": 843,
+   "sha256": "c9198f9d88e048c4f2cd9f35682a953b64816f53b4e709346c0243205670b6c0"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-jobs.d.ts",
+   "bytes": 3420,
+   "sha256": "74b19327a1ff2cbbd51c14e7751e3053fdc963aab71f6de14b826cf5fcdb0427"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-pure.d.ts",
+   "bytes": 1210,
+   "sha256": "c44146efedd74cd3b133e35721e70ffb46be70fffd388103211bc8ee168a9359"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-reactor.d.ts",
+   "bytes": 12644,
+   "sha256": "ff8fe8610c7d9069aef5cc02b9668cfac1452c5641eded524a2abf7c5941d690"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-types.d.ts",
+   "bytes": 1306,
+   "sha256": "2b65d9adc754df20cfd36f46879514659814c8884a98b8461720aee0027e61c0"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/semio-framework-ui.d.ts",
+   "bytes": 2250,
+   "sha256": "1eaba6370b8a6c4df264f53dfb8e260a257f0bf2087757b17ebec52b8efad4ad"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-environment.d.ts",
+   "bytes": 113,
+   "sha256": "eeca2d0e2c1eb611cc12522c3a981b6d0bdf788138d13f00e163af78dacbaafd"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-exit.d.ts",
+   "bytes": 178,
+   "sha256": "720d201b983519e4e2578f1427aa6255e6f8d647d17b930578311636c46ff8a4"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-stderr.d.ts",
+   "bytes": 164,
+   "sha256": "fb61790b0a25975a561bb4c760367180980c7d5b4253f8e9ef5dc4522838d11b"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-stdin.d.ts",
+   "bytes": 159,
+   "sha256": "115669b118fa5af84a164b485415049c156c75dccc043a53656a5c3117f2d27b"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-stdout.d.ts",
+   "bytes": 164,
+   "sha256": "75520c5ee4e20a87b105518c6860240d8739c07f577259f3e82263f5beadf3a2"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-terminal-input.d.ts",
+   "bytes": 177,
+   "sha256": "6843388ee8347417a03137beb708159820ee51f11e50adb74a43b2125dd8b453"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-terminal-output.d.ts",
+   "bytes": 179,
+   "sha256": "e48304a744343e6f2ef4a690e2c8052b39fe9ecf3b0ba811e24f5da8de0d2876"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-terminal-stderr.d.ts",
+   "bytes": 208,
+   "sha256": "24c07a3ff663736b07a937bf96dddab5b2ee8be5b3f274d2189ce6c47150b678"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-terminal-stdin.d.ts",
+   "bytes": 202,
+   "sha256": "5aa06eb362181e2a521eee0c6fb3ccc62d27adec7340216395eadb73827b2082"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-cli-terminal-stdout.d.ts",
+   "bytes": 208,
+   "sha256": "d11b2ffbf5937133107a63298221aed819a634d5b679d20393ccf237f3067ddf"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-clocks-monotonic-clock.d.ts",
+   "bytes": 276,
+   "sha256": "2ea3c4b84527959287acb05800fd92df6201626a0c9b819152211ece3fd8c22a"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-clocks-wall-clock.d.ts",
+   "bytes": 161,
+   "sha256": "7725f813d3548dc260f0d21466cff71c10f24df594002a4c1d93b47f7c0b6d10"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-io-error.d.ts",
+   "bytes": 159,
+   "sha256": "0bb03d596597ff171fd0d440687ae69ef08eaa04da6d939d443428cd21f5adff"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-io-poll.d.ts",
+   "bytes": 235,
+   "sha256": "dadacbad59341fb0427b57c1bdf580f850da26831ed60eb5fc6c0e3af536d3a4"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-io-streams.d.ts",
+   "bytes": 746,
+   "sha256": "9423b6b209300589b40034791aeec8a433994e78e91f1330b49e772c5cb87f53"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-random-insecure-seed.d.ts",
+   "bytes": 109,
+   "sha256": "2fede2092f14cd4ea314c2e70b229d3637aa15294844f67df1a8f03e652f79e9"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/interfaces/wasi-random-random.d.ts",
+   "bytes": 92,
+   "sha256": "a9160cde06c45e18a8a2b1d7a6b556109ae0eed7c2ea723cece2dee28b78fd22"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.000",
+   "bytes": 8388608,
+   "sha256": "7a651678281892448abe88a3a918c5ca842628707bafc2de0e54c5f9f471af2c"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.001",
+   "bytes": 8388608,
+   "sha256": "c7584a26fb7941e84f3524ec2b3a321c2cc31b08ff598b4442c42b7ab5faa811"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.002",
+   "bytes": 5909612,
+   "sha256": "d5056e08f4cff49300e89a523a3c2320bd19c22cd7e10654de8c79086da1600e"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core2.wasm",
+   "bytes": 1187,
+   "sha256": "e5aa0528111d9d9c8497fa44adc2d9645cffec88af6c2cc336a583f8faa43a07"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core3.wasm",
+   "bytes": 531,
+   "sha256": "25b4499f989c56334a06ba92f072c0aa3f8df00d61b94694a18721888a6dbed3"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.d.ts",
+   "bytes": 7319,
+   "sha256": "55a118926bd4de86adc478c4918164bed120a16cec224e61ab4b177d67954276"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.js",
+   "bytes": 832919,
+   "sha256": "4324681387b07117074c1ccab6133267f7591509809a4098ac8924aa46a3727f"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/🌉️bridge.js",
+   "bytes": 62645,
+   "sha256": "f148e3b02e2f295ad11b76e8fb6399cf595fd47875a170954af57694b1fbb1cc"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/🔣️.json",
+   "bytes": 543983,
+   "sha256": "0b5082ef598e9b4d069350842ef58693b04bcee0081fe149b4d83b6b4d69c535"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/🛂️.descriptor.semio",
+   "bytes": 193735,
+   "sha256": "30ddae2e7ba68ae5c16e75eca36ec19cb0d92557b1fa5f1e244c681b605497bc"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/🟨️.js",
+   "bytes": 9688,
+   "sha256": "4ce82e78c50c543d6a89de4fe9e645efca8167f9b3bb580f7676383d7db55116"
+  },
+  {
+   "path": "🔌️plugin-modules/💠️lowpoly/🧾️receipt.json",
+   "bytes": 634,
+   "sha256": "c92c2546ce02d31b82ced316c6b70693b9bef5696faa4dcfe076219d812fb755"
+  },
+  {
+   "path": "🔌️plugin-modules/🧵️shard/🟨️shard-worker.js",
+   "bytes": 65404,
+   "sha256": "14ec9c76032a6e021cc8a4049469283ab132020627c93f605e09e52c9d7d731f"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🔤️guestslim-typst-fonts.bin",
+   "bytes": 8757072,
+   "sha256": "05c4bbb7d07a3ee0c77274d546a3a4c5942366ccbc82eedad18b4885aa21fc5a"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/cli.js",
+   "bytes": 4896,
+   "sha256": "bbb51e200bbb169c655740067394ceea95b81a87c8a79d1bfeee3457d44fbb8f"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/clocks.js",
+   "bytes": 1737,
+   "sha256": "bcccb3a0ba361da0731294cd7bfe05d0c081bcc28e9bd4d45cdba9518541acf5"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/common.js",
+   "bytes": 608,
+   "sha256": "13f126e02c3d50f82a49b132837aa588600fc907321141d535e7c4a7e7ee0290"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/config.js",
+   "bytes": 112,
+   "sha256": "40c60a11b1841f461436b11a2ff3318feac4a496bb18a0688a3980e15cff181d"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/environment.js",
+   "bytes": 463,
+   "sha256": "4b9daf18432ded5e09367ead23abcb5e85bb49ae6fa3b25bc24b8d6ddc7bf1e1"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/filesystem.js",
+   "bytes": 11099,
+   "sha256": "40b57ec8c13c4d7966e29741cf01ddfa3e66aa94c6179d5aadaa4a0b0233ca67"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/http.js",
+   "bytes": 31782,
+   "sha256": "4583efa457046a19c7ef4bf5d04295386d30bb3d2ff62f3148d8338135cf7560"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/in-memory-filesystem.js",
+   "bytes": 21314,
+   "sha256": "0872da9d62b2a9d3653a30bc56d0065ce2730752411c9a7b39facbbaf8315441"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/in-memory-http.js",
+   "bytes": 399,
+   "sha256": "1d42ab129d9a5026da2070e4d11abe10af89da6706746c7e43bd12fae66f06c2"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/in-memory-sockets.js",
+   "bytes": 9736,
+   "sha256": "8dd750fa60b55befe6c52ec2ec6c32d8edbb886c80f9446b5b920f3dd2dea1be"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/index.js",
+   "bytes": 265,
+   "sha256": "5a678d2657d51266936e22759cd88335ccc625a9f91ac5a4af244ef975005799"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/io.js",
+   "bytes": 10836,
+   "sha256": "fd078daff36bf8fa68c03c8de3c06e54b74a62207838f076d8e48c603879606e"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/opfs-filesystem.js",
+   "bytes": 8949,
+   "sha256": "fe98f84947ec9ae9f0a7e1ad6fa88148c44b4801ac7e48d4d17d0ee3814a48d8"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/random.js",
+   "bytes": 1942,
+   "sha256": "0f70a30c6e57f3b253e3a8c13c6b8b01947e40596266df8406d31bd7989f27cd"
+  },
+  {
+   "path": "🔌️plugin-modules/🪞️vendor/🤝️bytecode-alliance/🪟️preview2-shim/sockets.js",
+   "bytes": 2433,
+   "sha256": "b3f196e0f8e413b90098539c88760a0a27083d817a57e511fc5c92eff002fe8c"
+  },
+  {
+   "path": "🔖️favicon.ico",
+   "bytes": 840,
+   "sha256": "a54bfa1076d71cc4f34810cc64506b52deb537ad3a07589ca1a1a4c07ed96399"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↔️ew-resize/☀️light.svg",
+   "bytes": 894,
+   "sha256": "57e0e84534cec10a045f6de0b25bff009d5d9247c7684cf0dc2b2b4f9ba1967b"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↔️ew-resize/🌙️dark.svg",
+   "bytes": 894,
+   "sha256": "fd711a32ab7d062f5401f4c83166469744ec1a2bb054074a4133ea3fa389c455"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↕️ns-resize/☀️light.svg",
+   "bytes": 1949,
+   "sha256": "9cdd6f4c5a57f66b900626ec960c40d6347407210bbe9264ddc135eedd43ecaa"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↕️ns-resize/🌙️dark.svg",
+   "bytes": 899,
+   "sha256": "80a179dae1e4494083b93ad21941d38b39228251b427eb17498e554a2bc623a2"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↗️nesw-resize/🌙️dark.svg",
+   "bytes": 936,
+   "sha256": "0d8492a1a00354e9c01bff823b35996ba53df720560f49ed8974c4593d82a2af"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↘️nwse-resize/☀️light.svg",
+   "bytes": 2171,
+   "sha256": "bb1b0ff7850104d24d46f5ef20d2bc984a54f1b9380990d7726e3855b0931917"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/↘️nwse-resize/🌙️dark.svg",
+   "bytes": 937,
+   "sha256": "9365f90dc5b39b8f1582ae0b1e33b0f038fb39385f4745a6d22f2fb6e09fcc63"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/☑️selectable/☀️light.svg",
+   "bytes": 916,
+   "sha256": "7d53027470ab0b0d74b3e555dc6c62634bd8b5055392aca33eca10a13a09dbd6"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/☑️selectable/🌙️dark.svg",
+   "bytes": 916,
+   "sha256": "d6205fb1742c1486bdb9c7de449da593b065545db71476d91f5af84b3cc38ffe"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/✊️grabbing/☀️light.svg",
+   "bytes": 916,
+   "sha256": "4c336f725feb9ae795d29281c5e9df3a27a6a6c8d56587eae8554014e18c31a0"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/✋️grab/☀️light.svg",
+   "bytes": 1960,
+   "sha256": "44e4eb60cd57e6f7ce2e57af8a085d3eaa23375ac87adb32c767e54369efe16d"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/✋️grab/🌙️dark.svg",
+   "bytes": 916,
+   "sha256": "e23b81fe8d26806ff20a374633d3baa752fa1e5bb20aaf830d25b613b151267a"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🎯️crosshair/☀️light.svg",
+   "bytes": 1370,
+   "sha256": "10f6eb23295185bfc446e38241287dd21b3cd6a84b592207caaf535d32b1a2a3"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🎯️crosshair/🌙️dark.svg",
+   "bytes": 1370,
+   "sha256": "573e2ebf912bd82c52417817a1f455b03fadff47b24966e8152d888c8baa958e"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/👆️pointer/☀️light.svg",
+   "bytes": 916,
+   "sha256": "0defc2ba589a77821255736ef4cb0728ba8e4fcb65e2f29f9f165fffc7e7fb1b"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/👆️pointer/🖋️dark-source.svg",
+   "bytes": 1977,
+   "sha256": "579b8cfac923f6ec5ac56077b14b0721dd7caa1f8b5577b1932669143a890fdf"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🖱️default/☀️light.svg",
+   "bytes": 916,
+   "sha256": "d5926b93a436d5b01548d993387614fcf9634e9d08ecf2d00db3d1759ec80ce2"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🖱️default/🌙️dark.svg",
+   "bytes": 916,
+   "sha256": "3de1d11a8023823aa903f5f8a27a0b174841e2f6e80bb26680454f6088a998ff"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🚫️not-allowed/☀️light.svg",
+   "bytes": 916,
+   "sha256": "479163576971e861e0e81dc4efbf1edb0f463d2e1531d8792551d2ed02eb0eac"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🚫️not-allowed/🌙️dark.svg",
+   "bytes": 916,
+   "sha256": "8d4804bc9b548989ed26d8db15b38272e11bf1cabf9a30829bcba23663fdd10a"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🧭️move/✏️light-source.svg",
+   "bytes": 2503,
+   "sha256": "93ad9c24b72e5ab1ea6128a5abdeeff9e0e97fa3b036d038857a1dec213c9744"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🧭️move/🌙️dark.svg",
+   "bytes": 1373,
+   "sha256": "c0200c04cde53115c153ef9511ef04260e93826dc601103780ed100d642c50e9"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🪭️foldable/☀️light.svg",
+   "bytes": 916,
+   "sha256": "65bd5b3f031488aad72fdc9c34f1ddd13fb322f86c3d8867d29969d790585040"
+  },
+  {
+   "path": "🖼️assets/👆️cursor/🪭️foldable/🌙️dark.svg",
+   "bytes": 916,
+   "sha256": "33d9755d764d4a4f7a22083f2f3c435674746e77b044cf14ad1b12b81ac64aa2"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/⌨️share-tech-mono/🏛️latin/📖️regular/🗜️compressed.woff2",
+   "bytes": 13500,
+   "sha256": "41e6b9f297f7d9a2df2aaa274092f76d2f72711a15ca455f7f4f4f92caf16b72"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🌍️regions/📖️regular/🗜️compressed.woff2",
+   "bytes": 7256,
+   "sha256": "98859e42c1e96017c640e297e566c0078f49e19ef37dff70026da32a1923260f"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🌐️complete/📖️regular/🗜️compressed.woff2",
+   "bytes": 477596,
+   "sha256": "8500fcdc13b67bc10420c0adec5399f1ce9e30116babac07b3437a8b96ab09dc"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🌿️nature/📖️regular/🗜️compressed.woff2",
+   "bytes": 112228,
+   "sha256": "44c3150bbd3093574e7c03d1f381996899073129a061dd631102a231ce8ea7cd"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🍽️food/📖️regular/🗜️compressed.woff2",
+   "bytes": 51664,
+   "sha256": "42003afe1a95100ced020d0d6f83545a03fc78af3f74aea468f5f6d36950fd14"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🎯️activities/📖️regular/🗜️compressed.woff2",
+   "bytes": 47492,
+   "sha256": "a9b6a6de69dd320861f0918e6317f7e893f53f61884126f91271d88ccfd0adb6"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🔗️joined-forms/📖️regular/🗜️compressed.woff2",
+   "bytes": 13744,
+   "sha256": "a30505e73ddd37d3f3317663aa809a264dc2c6f841dc561d58441a9e729b0135"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🔣️symbols/📖️regular/🗜️compressed.woff2",
+   "bytes": 34368,
+   "sha256": "dea9e72a5a998656a85ee574216e43b55f65785b47bffa41561e6881f92de53c"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/😀️faces/📖️regular/🗜️compressed.woff2",
+   "bytes": 67232,
+   "sha256": "d21273fd1d5cb812c44a1ca5fc41de5049b6ba8b07ed821de056336c02899b15"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🚩️flags/📖️regular/🗜️compressed.woff2",
+   "bytes": 4848,
+   "sha256": "abf153413da680aeb69b5fc1fbe14b6808be8eb61855cb5350f79702a7f7c8bb"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🧑️people/📖️regular/🗜️compressed.woff2",
+   "bytes": 59764,
+   "sha256": "5ce7d4a89e1b3e3ae88625ab1fd70b84bd97f52bb894a66c1624622a07a996f9"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🧰️objects/📖️regular/🗜️compressed.woff2",
+   "bytes": 79040,
+   "sha256": "c35c764cdeab16a5487bf48ffeecd174faeac7f2a2de5e1f12a80a817cb6a3ab"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🧳️travel/📖️regular/🗜️compressed.woff2",
+   "bytes": 51812,
+   "sha256": "ede5d2e88744d1e2491827d895d66c0be5f98b5d55bbd82e87f5f09bee69c545"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/😀️noto-emoji/🪉️supplement/📖️regular/🗜️compressed.woff2",
+   "bytes": 3648,
+   "sha256": "1d522d08fd0fa573c5802684a4cb6c0200210705786e4a26ae2a31b7b709a519"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🚀️anta/➕️latin-ext/📖️regular/🗜️compressed.woff2",
+   "bytes": 12164,
+   "sha256": "b31ff3a632a1e4df08964049db703cdaf091aca674c44514a8d528e7839df40b"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🚀️anta/🏛️latin/📖️regular/🗜️compressed.woff2",
+   "bytes": 15364,
+   "sha256": "f9ade076fedfdbe84bf33b952c796e8dd8144b85e3a79f9f5cfa128ac2fc06cc"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🚀️anta/🔣️symbols/📖️regular/🗜️compressed.woff2",
+   "bytes": 7064,
+   "sha256": "00e8f758a05ab20500f9000e2e995beb7df1f7c5b0ec230958a4f8e7b70bc271"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🚀️anta/🧮️math/📖️regular/🗜️compressed.woff2",
+   "bytes": 10232,
+   "sha256": "9f00923f9b73eb33d61d3278a6379ee960ec1548599d945d37c244b3f02cb05d"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🧱️kelly-slab/➕️latin-ext/📖️regular/🗜️compressed.woff2",
+   "bytes": 6364,
+   "sha256": "ce508a8d017e586bdf7c8c984eb2e78817550a6ab917a7077f048157f4a0995c"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🧱️kelly-slab/🏛️latin/📖️regular/🗜️compressed.woff2",
+   "bytes": 10004,
+   "sha256": "508677a72cd12739a71008d083096cfd96c1c35641275861a1e62ee394367f4a"
+  },
+  {
+   "path": "🖼️assets/🔤️fonts/🧱️kelly-slab/🪆️cyrillic/📖️regular/🗜️compressed.woff2",
+   "bytes": 6384,
+   "sha256": "39382b33e0b3388c735c107e359c264de4cf2152b63e4e5d58b81693640e69e4"
+  },
+  {
+   "path": "🛡️favicon.svg",
+   "bytes": 782,
+   "sha256": "912c1dd47473c023facf1635ff1ad21edb4a5811dd5cf91f640327282c1825f9"
+  },
+  {
+   "path": "🧶️bundles/⚛️renderer-mNZ-jKFv.js",
+   "bytes": 13149848,
+   "sha256": "baada6620efe174f37a82afe727034b3d5ed9c65ec49bd8c392c3f8bae0fdb95"
+  },
+  {
+   "path": "🧶️bundles/🎨️host-styles-CevQzft4.css",
+   "bytes": 358773,
+   "sha256": "61fabdd46ce9b3f252723673026485b679fee008c8a247ac243307a606d5511b"
+  },
+  {
+   "path": "🧶️bundles/💅️renderer-styles-SxuD-EZ_.css",
+   "bytes": 18596,
+   "sha256": "7ed5ae87a6c9bd664fce1802ce33fbe84faaefe33e21c82be35529df06e0c686"
+  },
+  {
+   "path": "🧶️bundles/📇️plugin-registry-xs02fl03.js",
+   "bytes": 13896,
+   "sha256": "129197e0c9cf1d161a2a2823bf15a24195fd143dc3cdef2a3085547f597be56f"
+  },
+  {
+   "path": "🧶️bundles/📑️pdf/🔎️reader-alY2YfZX.js",
+   "bytes": 806258,
+   "sha256": "3896485963ab6a3992d51b8d8ddcb1129e7456847a16d0c7ed3f61050a0d4aeb"
+  },
+  {
+   "path": "🧶️bundles/📑️pdf/🔗️worker-address-Bz4lS6QF.js",
+   "bytes": 162,
+   "sha256": "d9388fecc660e46f62d64b680dd466447f7a159f688108b31b41dc6a7dd8a649"
+  },
+  {
+   "path": "🧶️bundles/📑️pdf/🧵️worker-iDqQPrd3.mjs",
+   "bytes": 1232303,
+   "sha256": "52fadd5b81b6abd1eb665bab0c3749a8ad6a293fcb6ee9d9e0309f29d4f82619"
+  },
+  {
+   "path": "🧶️bundles/🔌️plugin-source-CSseieTh.js",
+   "bytes": 16852,
+   "sha256": "e6124dc44f2748921ad106e847a9ce95b1bc3fe2eaa53ef5bfb058ada39ad41f"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/⌨️typewriter/🌐️web-C0xS9mPB.woff",
+   "bytes": 16028,
+   "sha256": "e14fed02b1aba7ce9f5afd5844b5d0321b22351febc720e0de8b8723527609f7"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/⌨️typewriter/🔤️outline-D3Ib7_Hf.ttf",
+   "bytes": 27556,
+   "sha256": "f01f3e87d9c6a61c0c081ceb577abd864eb00a612f7ac1620dd6915fad2ef5aa"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/⌨️typewriter/🗜️compressed-CO6r4hn1.woff2",
+   "bytes": 13568,
+   "sha256": "71d517d67827787cfabdf186914cc3358eda539e37931941f2b2fd4a21f68c0b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/♾️ams-symbols/🌐️web-DMm9YOAa.woff",
+   "bytes": 33516,
+   "sha256": "30da91e84c893f875e252689faebdc590b2871145e8adc7f9a9d4dbd8ce0b251"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/♾️ams-symbols/🔤️outline-DRggAlZN.ttf",
+   "bytes": 63632,
+   "sha256": "68534840bcfdd2bffb6f0e8deb48684dd01e7f04ea2813267577afb906de1d13"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/♾️ams-symbols/🗜️compressed-BQhdFMY1.woff2",
+   "bytes": 28076,
+   "sha256": "0cdd387c9590a1a9f9794560022dbb59654a7d86f187aa0c81495ad42d3a7308"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/✒️script/🌐️web-D5yQViql.woff",
+   "bytes": 10588,
+   "sha256": "d96cdf2b3bdd4d64a8fd5f74a4c467f123a8a73931cd435889f08ffaf9bf947a"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/✒️script/🔤️outline-C5JkGWo-.ttf",
+   "bytes": 16648,
+   "sha256": "1c67f068fea8bb09bf099c088b1cf64bd27516a6e07f4684344873564bb66a67"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/✒️script/🗜️compressed-D3wIWfF6.woff2",
+   "bytes": 9644,
+   "sha256": "036d4e95149b69ff9bcc0cd55771efeb25ffa3947293e69acd78d5ac328c684b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/⚖️regular/🌐️web-Dxdc4cR9.woff",
+   "bytes": 13208,
+   "sha256": "5e28753be717dac97f559f49bc10be9cf3c124ddcabda6659d11cb68febc6463"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/⚖️regular/🔤️outline-CB_wures.ttf",
+   "bytes": 19572,
+   "sha256": "1e6f9579e90e2cac37f8f60a597c436e075c114385652b7cbeb0dec0421291b3"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/⚖️regular/🗜️compressed-CTYiF6lA.woff2",
+   "bytes": 11316,
+   "sha256": "51814d270d06ff0255dba0799994fa4d8c84d11f09951d47595f4abb1f3602dc"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/💪️bold/🌐️web-BsDP51OF.woff",
+   "bytes": 13296,
+   "sha256": "9be7ceb88004ab8ad124082246fbfcca4091e36385d4ec6ed1df67375dad50fb"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/💪️bold/🔤️outline-BdnERNNW.ttf",
+   "bytes": 19584,
+   "sha256": "9163df9c7122432e6495b4229fa9071cf9ae86a758ae5efc4924ec2e1a6dbce1"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🏰️fraktur/💪️bold/🗜️compressed-CL6g_b3V.woff2",
+   "bytes": 11348,
+   "sha256": "74444efd593c005e3f4573b44524704c0af0a937fe911cca9e94068d0d140d3f"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/1️⃣size-one/🌐️web-C195tn64.woff",
+   "bytes": 6496,
+   "sha256": "c943cc986384f59e86bea5fd7dc50a9c4dfe567a7c05eb40d6790720dead97c9"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/1️⃣size-one/🔤️outline-Dbsnue_I.ttf",
+   "bytes": 12228,
+   "sha256": "95b6d2f1a50173bfedb8c63e1d1c99b10427d0a4df4201cb44513b226951a22b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/1️⃣size-one/🗜️compressed-mCD8mA8B.woff2",
+   "bytes": 5468,
+   "sha256": "6b47c40166b6dbe21a5dfca7718413f2147fd2399be1ba605d8ad39cedf25dfe"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/2️⃣size-two/🌐️web-oD1tc_U0.woff",
+   "bytes": 6188,
+   "sha256": "2014c523c3210bcc166648c4d4cc57f05b747df07a24277bf71c51e67dc79e3d"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/2️⃣size-two/🔤️outline-B7gKUWhC.ttf",
+   "bytes": 11508,
+   "sha256": "a6b2099fb555c60e3a0db3a08842ebf1d732c6eb4e4bf44913613bed4fc4e39b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/2️⃣size-two/🗜️compressed-Dy4dx90m.woff2",
+   "bytes": 5208,
+   "sha256": "d04c54219f9eaec6d4d4fd42dfb28785975a4794d6b2fc71e566b9cd6db842dd"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/3️⃣size-three/🌐️web-CTq5MqoE.woff",
+   "bytes": 4420,
+   "sha256": "6ab6b62e9b62dae2c00dd90f791bd10950be0ecc3490d7d6045f51c2e8fe0949"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/3️⃣size-three/🔤️outline-DgpXs0kz.ttf",
+   "bytes": 7588,
+   "sha256": "500e04d54f0d51666332c9d2089aa803be22aa878eca539e59fa53c6e522b082"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/4️⃣size-four/🌐️web-BF-4gkZK.woff",
+   "bytes": 5980,
+   "sha256": "99f9c6750b489c9462bf04900bd3f939df9b829339daaaaa99ef5495cdddea58"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/4️⃣size-four/🔤️outline-DWFBv043.ttf",
+   "bytes": 10364,
+   "sha256": "c647367d1dd4e162468717d020e1fc0f1dc5c26ebfdffbe55261713bf88c5877"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📏️stretch/4️⃣size-four/🗜️compressed-Dl5lxZxV.woff2",
+   "bytes": 4928,
+   "sha256": "a4af7d414440a1c1790825cfb700cf9cf43b0f2c4b04f0ebc523011ad9853ec0"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/↗️italic/🌐️web-BMLOBm91.woff",
+   "bytes": 19676,
+   "sha256": "f1d6ef86f3b11a528bd5185199bd2443ecb2b0dead96d88674b5a2c12be24bdf"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/↗️italic/🔤️outline-3WenGoN9.ttf",
+   "bytes": 33580,
+   "sha256": "0d85ae7cc30f23790a7f1a58c4a112fdca8aae769b6ba11429af1d98b1b6cb3a"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/↗️italic/🗜️compressed-NWA7e6Wa.woff2",
+   "bytes": 16988,
+   "sha256": "97479ca6cce906abc961ecac96faa5f9ca2e61b8e7670d475826bcdee9a7c267"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/⚖️regular/🌐️web-Dr94JaBh.woff",
+   "bytes": 30772,
+   "sha256": "c6368d87e8a1a3a5d337623d83d8dc4b868f242a9ad476237d6f8d1e0f168cdc"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/⚖️regular/🔤️outline-ypZvNtVU.ttf",
+   "bytes": 53580,
+   "sha256": "d0332f52868370fd83ae7fa46470f90c8f2eab2fcf12bc4f88080b340c95a830"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/⚖️regular/🗜️compressed-B22Nviop.woff2",
+   "bytes": 26272,
+   "sha256": "c2342cd8b869e01752a9321dc17213fc40d4d04c79688c1d43f2cf316abd7866"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/✍️bold-italic/🌐️web-SpSLRI95.woff",
+   "bytes": 19412,
+   "sha256": "a6f7ec0d846ac7ad975adb8959c37ed49b94acbc4ae436db9ce9e20287e4a64c"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/✍️bold-italic/🔤️outline-DzxPMmG6.ttf",
+   "bytes": 32968,
+   "sha256": "70ee1f64a20f2048c21940ef46d0144fd215baa953ca69afd1e31e98544f708f"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/✍️bold-italic/🗜️compressed-DxDJ3AOS.woff2",
+   "bytes": 16780,
+   "sha256": "99cd42a3c072d918f2f44984a807cf7aa16e13545fd0875fc07c6c65f99e715b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/💪️bold/🌐️web-Jm3AIy58.woff",
+   "bytes": 29912,
+   "sha256": "c76c5d696297d51b9cb1639c7da4334f0e7dec81b42b11213b5e25ef671bb822"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/💪️bold/🔤️outline-waoOVXN0.ttf",
+   "bytes": 51336,
+   "sha256": "138ac28d1663b3037e9c5f52371fa5c63d8324f4a38d22cd573e6ea3a3fd0cf8"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/📖️main/💪️bold/🗜️compressed-Cx986IdX.woff2",
+   "bytes": 25324,
+   "sha256": "0f60d1b897938ec918c8ce073092411baf9438f6739465693ff18b0f9d20b021"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/↗️italic/🌐️web-DN2j7dab.woff",
+   "bytes": 14112,
+   "sha256": "91ee67500cc0129aa0ace3ac5c61ff1692102f0f31d02b69347fba35dcb75bf2"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/↗️italic/🔤️outline-YYjJ1zSn.ttf",
+   "bytes": 22364,
+   "sha256": "3931dd81faed86ba021bb2bbdc36f5bed9a38d6b4f4077aca59b265aa1b02083"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/↗️italic/🗜️compressed-C3H0VqGB.woff2",
+   "bytes": 12028,
+   "sha256": "00b26ac825e2095056396e0553b8ac26d3f8ad158c3826e28b4c45b385c4714a"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/⚖️regular/🌐️web-CS6fqUqJ.woff",
+   "bytes": 12316,
+   "sha256": "11e4dc8a6471ff6d6ee561d53d10fde8f7489e798257ff449c5d37c197435605"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/⚖️regular/🔤️outline-BNo7hRIc.ttf",
+   "bytes": 19436,
+   "sha256": "f36ea897e19f4a2e571d1e900e4e3710e438deb05a842486045ba0a3e616a4ad"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/⚖️regular/🗜️compressed-DDBCnlJ7.woff2",
+   "bytes": 10344,
+   "sha256": "68e8c73ef42afd3ccec58bf0fba302cce448938e7fc020a5e31f8a952eee1342"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/💪️bold/🌐️web-DbIhKOiC.woff",
+   "bytes": 14408,
+   "sha256": "ece03cfd83e22c212cdef66feb8442d25a083beb988db3f1883f3f9738d750ba"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/💪️bold/🔤️outline-CFMepnvq.ttf",
+   "bytes": 24504,
+   "sha256": "1ece03f79f95277d57dc7f6b435a74e1379b0d46104a8530286b60ff49369ea0"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🔠️sans-serif/💪️bold/🗜️compressed-D1sUS0GD.woff2",
+   "bytes": 12216,
+   "sha256": "e99ae51144bf1232efcc1bfe5add36262c6866b0faab24fa75740e1b98577a62"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/⚖️regular/🌐️web-CTRA-rTL.woff",
+   "bytes": 7656,
+   "sha256": "3398dd02302557a793f2863f88e02d96ce10df2abffa07c8e9fa90775116e65c"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/⚖️regular/🔤️outline-wX97UBjC.ttf",
+   "bytes": 12344,
+   "sha256": "ed0b74372feefcbb9c0666b2e210da37b7e49fa7fbbf3eeb11db5f693dacfbb7"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/⚖️regular/🗜️compressed-Di6jR-x-.woff2",
+   "bytes": 6908,
+   "sha256": "5d53e70ad607c2352162dec9e0923fb54ecdafaccbf604cd8dcf7d00facb989b"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/💪️bold/🌐️web-BEiXGLvX.woff",
+   "bytes": 7716,
+   "sha256": "1ae6bd7475590e97e7f145a89e09ccde322f7a6bc0b91607b1c8b8ee28290fed"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/💪️bold/🔤️outline-ATXxdsX0.ttf",
+   "bytes": 12368,
+   "sha256": "07d8e303ce4fc12b4bb54f1004170dd190a1f3db45d400fe68060df3e0897268"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🖋️calligraphic/💪️bold/🗜️compressed-Dq_IR9rO.woff2",
+   "bytes": 6912,
+   "sha256": "de7701e42cf1f4cf0b766c03fb27977207eee2f4fd5d76fa82188406da43ea4c"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🗺️map-labels/🔤️outline-D12gYml4.ttf",
+   "bytes": 26772,
+   "sha256": "6e9112853217f39bc753c94ab0f16fd7dc57fa56003cfb981b0bb7b0c514487f"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/↗️italic/🌐️web-DA0__PXp.woff",
+   "bytes": 18748,
+   "sha256": "8a8d244581371912b8f3f5a23e2437cb2a59cd9bcaebb0346e722c05737a2571"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/↗️italic/🔤️outline-flOr_0UB.ttf",
+   "bytes": 31308,
+   "sha256": "08ce98e51b04d58945a301e639e02b6998af29fdfd61a7b8afdd07bbfc479d4a"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/↗️italic/🗜️compressed-t53AETM-.woff2",
+   "bytes": 16440,
+   "sha256": "7af58c5ec8f132a2ddde9027c6d7814decce4d3b822a11192a42a20e2e973264"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/✍️bold-italic/🌐️web-iY-2wyZ7.woff",
+   "bytes": 18668,
+   "sha256": "850c0af5c2238497febaf5e461d880bf458c341f42f4f330f1b1ab5698b1998e"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/✍️bold-italic/🔤️outline-B3XSjfu4.ttf",
+   "bytes": 31196,
+   "sha256": "f9377ab0271cda59af24bcffbd46a4d0c8a3572ffafdbb38de2ad5ea7b0d5ee5"
+  },
+  {
+   "path": "🧶️bundles/🔤️fonts/🧮️math/✍️bold-italic/🗜️compressed-CZnvNsCZ.woff2",
+   "bytes": 16400,
+   "sha256": "dc47344dbb6cb5b655c8460d561f4df5f501b90c804ad3c6cec65fe322351ab1"
+  },
+  {
+   "path": "🧶️bundles/🕸️graph/⚙️engine-HvMs8wOA.wasm",
+   "bytes": 39581511,
+   "sha256": "091c9323b3f7f8b2f952e99e9ef79bd74d627f54cd32bfa4a9a191251faae366"
+  },
+  {
+   "path": "🧶️bundles/🕸️graph/🌉️bridge-4jYN18mV.js",
+   "bytes": 167871,
+   "sha256": "6cbef0e51f54dfb938f8d15dd350285a619a43a5c6fd2fb199f3da59fb3fe1dc"
+  },
+  {
+   "path": "🧶️bundles/🗄️plugin-module-store-DzaIwEvu.js",
+   "bytes": 42375,
+   "sha256": "0f1f290d384251501998b6911d126a10ef09b4368737026656f7abc1ebc4346b"
+  },
+  {
+   "path": "🧶️bundles/🗺️surface/⚙️engine-D0k8Sgew.wasm",
+   "bytes": 23789954,
+   "sha256": "6e2e454c9c0cd044467c14f5220aedede76898a30556f3b82c4b9b909ffcbd27"
+  },
+  {
+   "path": "🧶️bundles/🗺️surface/🌉️bridge-5jn96Sh4.js",
+   "bytes": 139895,
+   "sha256": "b74dfda82cd0e4486f11073ae3f7a4cfa85ed6c94d3519fd620088035c33d532"
+  },
+  {
+   "path": "🧶️bundles/🚀️bootstrap-DPsCWFkh.js",
+   "bytes": 126546,
+   "sha256": "bb8e1ca60c986f50ddca19f42126e6e5fae4025d9c1a4ed9e6a29c60f2890065"
+  },
+  {
+   "path": "🧶️bundles/🥾️playground-boot-Bt2aSr-a.js",
+   "bytes": 11794,
+   "sha256": "f4c95e3c6ca8af574cccab19cb31963b510a1e77b653a99a149c85f429f83c88"
+  },
+  {
+   "path": "🧶️bundles/🧒️browser-actor-AjP-FYpI.js",
+   "bytes": 14285,
+   "sha256": "c1d790c5194802e687d4283cedfa99837ec94fc2d18995e1b51da658d3a943fa"
+  },
+  {
+   "path": "🧶️bundles/🧮️math-typesetting/🎨️styles-BhFunwUM.css",
+   "bytes": 35697,
+   "sha256": "a5a507b6393536db4ae31f95a4dd88e824b76d0fc4caaa046e9bc429b4b4b6e3"
+  },
+  {
+   "path": "🧶️bundles/🧮️math-typesetting/🔣️renderer-CqNtglxf.js",
+   "bytes": 484219,
+   "sha256": "5cacf17ea6c535abfbcc15ec8ca26ef1a5ae250f18ec1b1e201645279e5e8794"
+  },
+  {
+   "path": "🧶️bundles/🧱️foundation-BiuhtXk-.js",
+   "bytes": 153963,
+   "sha256": "c7887c97361e6958793d84e1881ff7d8c0884306cd1394e97570284ce79e889d"
+  },
+  {
+   "path": "🧶️bundles/🧵️backbone-worker-D4mWcAQy.js",
+   "bytes": 1841214,
+   "sha256": "29521d2370c8359acb71bc6c0b98568f686cd59637013baf95208e6883fbf6ec"
+  },
+  {
+   "path": "🧶️bundles/🪝️host-ports-DWWe5pQl.js",
+   "bytes": 70181,
+   "sha256": "b9e73274b72a0148ba89b73af457baf15ac37c7261216f4cee8c956d64c20e2a"
+  },
+  {
+   "path": "🧾️packed.json",
+   "bytes": 978,
+   "sha256": "307422e909bb2ce8316e03632d0e421a022e81c36bca6048a179f8ca036f304f"
+  }
+ ]
+}

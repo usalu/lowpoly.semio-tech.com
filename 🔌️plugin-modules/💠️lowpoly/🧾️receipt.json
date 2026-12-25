@@ -1,0 +1,13 @@
+{
+  "schema": "semio.plugin.component-receipt/v1",
+  "pluginId": "lowpoly",
+  "packageId": "semio:lowpoly",
+  "profile": "prototype",
+  "target": "wasm32-wasip2",
+  "wasmSha256": "ca0e9de5ef256efd14db089eff6d6383a5a92698d04d68d98010446e0c0b0284",
+  "wasmBytes": 144590337,
+  "semanticDescriptorSha256": "30ddae2e7ba68ae5c16e75eca36ec19cb0d92557b1fa5f1e244c681b605497bc",
+  "toolchain": "rustc 1.99.0-nightly (9f36de775bc636c8e88c31a173c2bcb6995956a0)",
+  "sourceTreeDigest": "c15ef733e50e55d9e377d0cb38a2440795ffdb6530bd566c37fbdec1fea07153",
+  "provenanceSha256": "8ea595a5db6aacf5a320ab885ed2a02a1c3d57420186962adc30fdc8f6798a4c"
+}

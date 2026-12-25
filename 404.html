@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Low-poly modeler · Low-Poly-Modellierer</title>
+<meta name="description" content="Model, unwrap and paint low-poly 3D objects right in your browser, and take them along as GLB, OBJ, STL or PLY. · Low-Poly-Objekte direkt im Browser modellieren, abwickeln und bemalen und als GLB, OBJ, STL oder PLY mitnehmen.">
+<link rel="icon" href="/site/icon.svg" type="image/svg+xml">
+<script>(function(){var last="";function sync(){var vv=window.visualViewport;var h=vv&&vv.height>0?vv.height:window.innerHeight;if(!(h>0)||!isFinite(h))return;var px=Math.round(h)+"px";if(px===last)return;last=px;document.documentElement.style.setProperty("--ui-available-height",px)}sync();var vv=window.visualViewport;if(vv&&vv.addEventListener){vv.addEventListener("resize",sync);vv.addEventListener("scroll",sync)}window.addEventListener("resize",sync);window.addEventListener("orientationchange",sync)})();</script>
+<style>html{color-scheme:light dark}html,body,#root{height:var(--ui-available-height,100dvh);margin:0}body{background-color:#f7f3e3;color:#001117}html.dark body{background-color:#001117;color:#f7f3e3}html:not([data-semio-styled]) body{visibility:hidden}</style>
+<script>(function(){var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");var a=null;try{var c=JSON.parse(localStorage.getItem("semio.os.config")||"null");var l=c&&c.preferences&&c.preferences["os.config.ui-preferences"];var g=l?JSON.parse(l):null;if(g&&g.version===1&&g.events&&g.events.length){for(var i=0;i<g.events.length;i++){var e=g.events[i];if(e&&e.mutation==="setAppearance")a=e.appearance||null}}}catch(e){}var dark=a==="dark"||(a!=="light"&&m.matches);d.classList.toggle("dark",dark);d.dataset.uiAppearance=dark?"dark":"light";d.style.colorScheme=dark?"dark":"light";if(document.body){document.body.style.colorScheme=dark?"dark":"light";document.body.style.backgroundColor=dark?"#001117":"#f7f3e3";document.body.style.color=dark?"#f7f3e3":"#001117";}})();</script>
+<script>(function(){try{var c=JSON.parse(localStorage.getItem("semio.os.config")||"null");var l=c&&c.preferences&&c.preferences["os.config.ui-preferences"];var g=l?JSON.parse(l):null;if(!g||g.version!==1||!g.events)return;var id=null,themes={};for(var i=0;i<g.events.length;i++){var e=g.events[i];if(!e)continue;if(e.mutation==="setTheme")id=e.themeId||null;if(e.mutation==="setCustomTheme"){if(e.theme)themes[e.themeId]=e.theme;else delete themes[e.themeId]}}var stored=id?themes[id]:null;var t=stored&&stored.config;if(!t||!t.colors)return;var d=document.documentElement;var dark=d.classList.contains("dark");for(var k in t.colors){d.style.setProperty("--color-"+k.replace(/_/g,"-"),t.colors[k])}if(t.spacing)for(var s in t.spacing){d.style.setProperty("--spacing-"+s.replace(/_/g,"-"),t.spacing[s])}d.dataset.uiTheme=id;var appearance=t.appearances&&t.appearances[dark?"dark":"light"];var chrome=appearance&&appearance.chrome;function resolveSimple(ref){return ref&&ref.token&&t.colors[ref.token]?t.colors[ref.token]:undefined}var base=chrome&&resolveSimple(chrome.base);var fg=chrome&&resolveSimple(chrome.foreground);if(document.body){if(base)document.body.style.backgroundColor=base;if(fg)document.body.style.color=fg}}catch(e){}})();</script>
+<style>@font-face{font-family:Anta;src:url("/%F0%9F%96%BC%EF%B8%8Fassets/%F0%9F%94%A4%EF%B8%8Ffonts/%F0%9F%9A%80%EF%B8%8Fanta/%F0%9F%8F%9B%EF%B8%8Flatin/%F0%9F%93%96%EF%B8%8Fregular/%F0%9F%97%9C%EF%B8%8Fcompressed.woff2") format("woff2");font-display:swap}
+:root{--fg:#001117;--bg:#f7f3e3;--accent:#ff344f;--line:#555f5d}
+:root.dark{--fg:#f7f3e3;--bg:#001117;--line:#91968f}
+html,body{height:auto;min-height:100%;overflow:auto}
+body{margin:0;font-family:Anta,system-ui,sans-serif;line-height:1.5;color:var(--fg);background:var(--bg);overflow-wrap:anywhere;hyphens:auto}
+header,main{max-width:64rem;margin:0 auto;padding:1rem}
+header{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{font-size:1.5rem;line-height:1.25;margin:0}h2{font-size:1.125rem}p{max-width:40rem}
+[role=group]{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:0;padding:.5rem 1rem;min-height:2.75rem;cursor:pointer}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr))}
+li a{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;align-content:start;height:100%;box-sizing:border-box;padding:.75rem;border:1px solid var(--line);color:inherit;text-decoration:none}
+li a:hover{border-color:var(--accent)}
+li img{display:block;width:100%;height:auto;aspect-ratio:4/3}
+.name{display:block;font-size:1.125rem;text-decoration:underline;text-underline-offset:.2em}
+.purpose{display:block}
+@media (max-width:40rem){li a{display:flex;flex-wrap:wrap;align-items:flex-start}li img{flex:1 1 6rem;width:6rem}li a>span{flex:100 1 11rem;min-width:0}}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+span[lang]{display:block}
+#language-label{font-size:.875rem}
+#language-label span[lang]{display:inline}#language-label span[lang]+span[lang]::before{content:" / "}
+[data-lang=en] span[lang=de],[data-lang=de] span[lang=en]{display:none}
+[data-lang] #language-label span[lang]::before{content:none}</style>
+<noscript><style>body{visibility:visible!important}</style></noscript>
+</head>
+<body>
+<header>
+<h1><span lang="en">Low-poly modeler</span><span lang="de">Low-Poly-Modellierer</span></h1>
+<div role="group" aria-labelledby="language-label">
+<span id="language-label"><span lang="en">Choose your language</span><span lang="de">Sprache wählen</span></span>
+<button type="button" lang="en" data-locale="en" aria-pressed="false">English</button>
+<button type="button" lang="de" data-locale="de" aria-pressed="false">Deutsch</button>
+</div>
+</header>
+<main>
+<p role="alert"><span lang="en">This page does not exist. Choose an editor.</span><span lang="de">Diese Seite gibt es nicht. Bitte einen Editor wählen.</span></p>
+<p><span lang="en">Model, unwrap and paint low-poly 3D objects right in your browser, and take them along as GLB, OBJ, STL or PLY.</span><span lang="de">Low-Poly-Objekte direkt im Browser modellieren, abwickeln und bemalen und als GLB, OBJ, STL oder PLY mitnehmen.</span></p>
+<h2 id="editors-label"><span lang="en">Editors</span><span lang="de">Editoren</span></h2>
+<p id="first-opening"><span lang="en">Opening an editor the first time downloads about 33 MB, once for all editors.</span><span lang="de">Beim ersten Öffnen eines Editors werden etwa 33 MB geladen, einmal für alle Editoren.</span></p>
+<p id="support-none" hidden><span lang="en">This browser cannot run the editors. They work in Chrome and Edge 137, Firefox 153, Safari and iOS 27, or newer.</span><span lang="de">Dieser Browser kann die Editoren nicht ausführen. Sie laufen in Chrome und Edge 137, Firefox 153, Safari und iOS 27 oder neuer.</span></p>
+<p id="support-unsaved" hidden><span lang="en">You can edit here, but this browser does not allow saving: your documents are lost when you close the page. Export what you want to keep.</span><span lang="de">Bearbeiten geht hier, aber dieser Browser lässt das Speichern nicht zu: Beim Schließen der Seite gehen die Dokumente verloren. Bitte exportieren, was bleiben soll.</span></p>
+<nav aria-labelledby="editors-label">
+<ul>
+<li><a href="/?example=house" aria-describedby="first-opening"><img src="/site/lowpoly.svg" alt="" width="128" height="96"><span><span class="name"><span lang="en">Low-poly</span><span lang="de">Low-Poly</span></span><span class="purpose"><span lang="en">Build a model from simple solids, shape its faces and paint it.</span><span lang="de">Ein Modell aus einfachen Körpern bauen, seine Flächen formen und es bemalen.</span></span></span></a></li>
+</ul>
+</nav>
+<noscript><p><span lang="en">The editors need JavaScript.</span><span lang="de">Die Editoren brauchen JavaScript.</span></p></noscript>
+</main>
+<script type="application/json" id="semio-site-page">{"locales":["en","de"],"editors":[],"title":{"en":"Low-poly modeler","de":"Low-Poly-Modellierer"},"description":{"en":"Model, unwrap and paint low-poly 3D objects right in your browser, and take them along as GLB, OBJ, STL or PLY.","de":"Low-Poly-Objekte direkt im Browser modellieren, abwickeln und bemalen und als GLB, OBJ, STL oder PLY mitnehmen."}}</script>
+<script>document.documentElement.dataset.semioStyled="ready";</script>
+<script>(function(){
+var d=document.documentElement,KEY="semio.os.config",LOG="os.config.ui-preferences",LOCALES=["en","de"];
+function config(){try{var c=JSON.parse(localStorage.getItem(KEY));if(c&&c.version===1&&c.preferences&&c.dockLayouts&&c.dockUi&&c.windowPanes)return c}catch(e){}return{version:1,preferences:{},dockLayouts:{apps:{}},dockUi:{apps:{}},windowPanes:{apps:{}}}}
+function log(c){try{var g=JSON.parse(c.preferences[LOG]);if(g&&g.version===1&&Array.isArray(g.events))return g}catch(e){}return{version:1,events:[]}}
+function stored(){var found=null;try{log(config()).events.forEach(function(e){if(e&&e.mutation==="setLocale")found=e.locale})}catch(e){}return LOCALES.indexOf(found)>=0?found:null}
+function platform(){var list=navigator.languages||[navigator.language];for(var i=0;i<list.length;i++){var tag=String(list[i]).toLowerCase().split(/[-_]/)[0];if(LOCALES.indexOf(tag)>=0)return tag}return null}
+function apply(locale){if(locale){d.setAttribute("data-lang",locale);d.lang=locale}}
+var site=JSON.parse(document.getElementById("semio-site-page").textContent);
+var query=new URLSearchParams(location.search),wanted=query.get("plugin");
+if(wanted&&site.editors.indexOf(wanted)>=0){query.delete("plugin");var rest=query.toString();location.replace("/"+wanted+"/"+(rest?"?"+rest:""));return}
+var buttons=document.querySelectorAll("button[data-locale]"),description=document.querySelector('meta[name="description"]');
+var support=(function browserSupportV1(view) {
+  var wasm = view.WebAssembly, moduleWorkers = !1;
+  try {
+    new view.Worker("data:text/javascript,", { get type() {
+      moduleWorkers = !0;
+      return "module";
+    } }).terminate();
+  } catch (error) {}
+  if (!moduleWorkers || !wasm || typeof wasm.Suspending !== "function" || typeof wasm.promising !== "function" || typeof wasm.compileStreaming !== "function" || typeof view.DecompressionStream !== "function")
+    return "none";
+  try {
+    if (view.indexedDB && view.navigator.locks)
+      return "full";
+  } catch (error) {}
+  return "unsaved";
+})(window),notice=support==="full"?null:document.getElementById("support-"+support);
+if(notice){notice.setAttribute("role",support==="none"?"alert":"status");notice.hidden=false}
+function show(locale){apply(locale);if(locale){document.title=site.title[locale];description.content=site.description[locale]}
+for(var i=0;i<buttons.length;i++)buttons[i].setAttribute("aria-pressed",String(buttons[i].getAttribute("data-locale")===locale))}
+function choose(locale){try{var c=config(),g=log(c);g.events.push({mutation:"setLocale",locale:locale});c.preferences[LOG]=JSON.stringify(g);localStorage.setItem(KEY,JSON.stringify(c))}catch(e){}show(locale)}
+for(var i=0;i<buttons.length;i++)buttons[i].addEventListener("click",function(event){choose(event.currentTarget.getAttribute("data-locale"))});
+show(stored()||platform());
+})();</script>
+</body>
+</html>
