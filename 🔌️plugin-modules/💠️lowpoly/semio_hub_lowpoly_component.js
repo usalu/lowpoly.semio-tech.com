@@ -4687,7 +4687,8 @@ export function instantiate(getCoreModule, imports, instantiateCore, options) {
       if (dataPtr % elemAlign32 !== 0) {
         throw new TypeError(`list pointer [${dataPtr}] is not aligned to ${elemAlign32}`);
       }
-      ctx.storagePtr = dataPtr;
+      if (elemLiftFn === _liftFlatU8 && typedArray === Uint8Array) return _liftByteRun(ctx, originalPtr, originalLen, dataPtr, len);
+ctx.storagePtr = dataPtr;
       const val = [];
       for (var i = 0; i < len; i++) {
         const elemPtr = dataPtr + i * elemSize32;
@@ -5098,7 +5099,7 @@ function _lowerFlatList(meta) {
         memory: ctx.memory,
         stringEncoding: ctx.stringEncoding,
       };
-      for (let idx = 0; idx < list.length; idx++) {
+      if (!(elemLowerFn === _lowerFlatU8 && _lowerByteRun(lowerCtx, list, storagePtr))) for (let idx = 0; idx < list.length; idx++) {
         const elemPtr = storagePtr + idx * elemSize32;
         lowerCtx.storagePtr = elemPtr;
         lowerCtx.vals = list.slice(idx, idx+1);
@@ -5130,7 +5131,7 @@ function _lowerFlatList(meta) {
       const origPtr = ctx.storagePtr;
       ctx.storagePtr = dataPtr;
       
-      for (const [idx, elem] of elems.entries()) {
+      if (!(elemLowerFn === _lowerFlatU8 && _lowerByteRun(ctx, elems, ctx.storagePtr))) for (const [idx, elem] of elems.entries()) {
         const elemPtr = dataPtr + idx * elemSize32;
         ctx.storagePtr = elemPtr;
         ctx.vals = [elem];
@@ -5148,7 +5149,7 @@ function _lowerFlatList(meta) {
       }
       
       const originalPtr = ctx.storagePtr;
-      for (const [idx, elem] of elems.entries()) {
+      if (!(elemLowerFn === _lowerFlatU8 && _lowerByteRun(ctx, elems, ctx.storagePtr))) for (const [idx, elem] of elems.entries()) {
         const elemPtr = originalPtr + idx * elemSize32;
         ctx.storagePtr = elemPtr;
         ctx.vals = [elem];
@@ -5436,9 +5437,9 @@ function _suspendingImport(componentIdx, fn, syncOnly = false, switchesTask = fa
 
 
 if (!getCoreModule) getCoreModule = (name) => fetchCompile(new URL(`./${name}`, import.meta.url));
-const module0 = getCoreModule('semio_hub_lowpoly_component.core.wasm');
-const module1 = getCoreModule('semio_hub_lowpoly_component.core2.wasm');
-const module2 = getCoreModule('semio_hub_lowpoly_component.core3.wasm');
+const module0 = getCoreModule('semio_hub_lowpoly_component.core.wasm.gz.bin');
+const module1 = getCoreModule('semio_hub_lowpoly_component.core2.wasm.gz.bin');
+const module2 = getCoreModule('semio_hub_lowpoly_component.core3.wasm.gz.bin');
 
 const { actorExecutionClockUs, log, nowMs, operationAllocation, operationBegin, operationClockUs, operationFinish, operationProgress, operationReserveReturn, reportFault } = imports['./🟨️.js'];
 
@@ -22204,5 +22205,25 @@ export const _util = {
   
 }
 
+
+
+function _liftByteRun(ctx, originalPtr, originalLen, dataPtr, len) {
+  if (len > 0 && ctx.storageLen !== undefined && ctx.storageLen < len) throw new Error(`insufficient storage ([${ctx.storageLen}] bytes) for lift (u8 list requires ${len} bytes)`);
+  const bytes = len > 0 ? new Uint8Array(ctx.memory.buffer, dataPtr, len).slice() : new Uint8Array(0);
+  ctx.storagePtr = originalPtr !== null ? originalPtr : dataPtr + len;
+  if (originalLen !== null) ctx.storageLen = originalLen;
+  else if (ctx.storageLen !== undefined) ctx.storageLen -= len;
+  return [bytes, ctx];
+}
+function _lowerByteRun(ctx, elems, ptr) {
+  if (!Array.isArray(elems) && !(ArrayBuffer.isView(elems) && typeof elems.entries === 'function')) return false;
+  if (elems.length > 0) {
+    if (!ctx.memory) throw new Error('missing memory for lower');
+    new Uint8Array(ctx.memory.buffer, ptr, elems.length).set(elems);
+    ctx.vals = [elems[elems.length - 1]];
+    ctx.storagePtr = ptr + elems.length;
+  }
+  return true;
+}
 
 export const wasiImports = Object.freeze({ "wasi:cli/environment": __wasi_cli_environment, "wasi:cli/exit": __wasi_cli_exit, "wasi:cli/stderr": __wasi_cli_stderr, "wasi:cli/stdin": __wasi_cli_stdin, "wasi:cli/stdout": __wasi_cli_stdout, "wasi:cli/terminal-input": __wasi_cli_terminalInput, "wasi:cli/terminal-output": __wasi_cli_terminalOutput, "wasi:cli/terminal-stderr": __wasi_cli_terminalStderr, "wasi:cli/terminal-stdin": __wasi_cli_terminalStdin, "wasi:cli/terminal-stdout": __wasi_cli_terminalStdout, "wasi:clocks/monotonic-clock": __wasi_clocks_monotonicClock, "wasi:clocks/wall-clock": __wasi_clocks_wallClock, "wasi:io/error": __wasi_io_error, "wasi:io/poll": __wasi_io_poll, "wasi:io/streams": __wasi_io_streams, "wasi:random/insecure-seed": __wasi_random_insecureSeed, "wasi:random/random": __wasi_random_random });

@@ -11,15 +11,15 @@
     <style>html{color-scheme:light dark}html,body,#root{height:var(--ui-available-height,100dvh);margin:0}body{background-color:#f7f3e3;color:#001117}html.dark body{background-color:#001117;color:#f7f3e3}html:not([data-semio-styled]) body{visibility:hidden}</style>
     <script>(function(){var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");var a=null;try{var c=JSON.parse(localStorage.getItem("semio.os.config")||"null");var l=c&&c.preferences&&c.preferences["os.config.ui-preferences"];var g=l?JSON.parse(l):null;if(g&&g.version===1&&g.events&&g.events.length){for(var i=0;i<g.events.length;i++){var e=g.events[i];if(e&&e.mutation==="setAppearance")a=e.appearance||null}}}catch(e){}var dark=a==="dark"||(a!=="light"&&m.matches);d.classList.toggle("dark",dark);d.dataset.uiAppearance=dark?"dark":"light";d.style.colorScheme=dark?"dark":"light";if(document.body){document.body.style.colorScheme=dark?"dark":"light";document.body.style.backgroundColor=dark?"#001117":"#f7f3e3";document.body.style.color=dark?"#f7f3e3":"#001117";}})();</script>
     <script>(function(){try{var c=JSON.parse(localStorage.getItem("semio.os.config")||"null");var l=c&&c.preferences&&c.preferences["os.config.ui-preferences"];var g=l?JSON.parse(l):null;if(!g||g.version!==1||!g.events)return;var id=null,themes={};for(var i=0;i<g.events.length;i++){var e=g.events[i];if(!e)continue;if(e.mutation==="setTheme")id=e.themeId||null;if(e.mutation==="setCustomTheme"){if(e.theme)themes[e.themeId]=e.theme;else delete themes[e.themeId]}}var stored=id?themes[id]:null;var t=stored&&stored.config;if(!t||!t.colors)return;var d=document.documentElement;var dark=d.classList.contains("dark");for(var k in t.colors){d.style.setProperty("--color-"+k.replace(/_/g,"-"),t.colors[k])}if(t.spacing)for(var s in t.spacing){d.style.setProperty("--spacing-"+s.replace(/_/g,"-"),t.spacing[s])}d.dataset.uiTheme=id;var appearance=t.appearances&&t.appearances[dark?"dark":"light"];var chrome=appearance&&appearance.chrome;function resolveSimple(ref){return ref&&ref.token&&t.colors[ref.token]?t.colors[ref.token]:undefined}var base=chrome&&resolveSimple(chrome.base);var fg=chrome&&resolveSimple(chrome.foreground);if(document.body){if(base)document.body.style.backgroundColor=base;if(fg)document.body.style.color=fg}}catch(e){}})();</script>
-    <script type="module" crossorigin src="/🧶️bundles/🚀️bootstrap-DPsCWFkh.js"></script>
-    <link rel="modulepreload" crossorigin href="/🧶️bundles/📇️plugin-registry-xs02fl03.js">
-    <link rel="modulepreload" crossorigin href="/🧶️bundles/🧱️foundation-BiuhtXk-.js">
-    <link rel="modulepreload" crossorigin href="/🧶️bundles/🥾️playground-boot-Bt2aSr-a.js">
-    <link rel="stylesheet" crossorigin href="/🧶️bundles/🎨️host-styles-CevQzft4.css">
+    <template data-site-editor-module><script type="module" crossorigin src="/assets/entry-ImeLB1rW.js"></script></template>
+    <template data-site-editor-module><link rel="modulepreload" crossorigin href="/assets/chunk-DEuKfDSI.js"></template>
+    <link rel="stylesheet" crossorigin href="/assets/asset-XYL12d32.css">
+    <meta name="semio-extension-store" content="static">
   <script type="application/json" id="semio-site">{"version":1,"current":"lowpoly","title":{"en":"Low-poly modeler","de":"Low-Poly-Modellierer"},"home":{"en":"All editors","de":"Alle Editoren"},"switcher":{"en":"Editors","de":"Editoren"},"recovery":{"title":{"en":"The editor stopped","de":"Der Editor wurde angehalten"},"message":{"en":"It could not start or could not go on. Work saved in this browser is kept. Reload the page; if this happens again, this version of the editor does not run in your browser.","de":"Er konnte nicht starten oder nicht weitermachen. In diesem Browser gespeicherte Arbeit bleibt erhalten. Lade die Seite neu; passiert es wieder, läuft diese Version des Editors in deinem Browser nicht."},"reload":{"en":"Reload","de":"Neu laden"},"back":{"en":"Back to the start page","de":"Zurück zur Startseite"}},"editors":[{"variant":"lowpoly","name":{"en":"Low-poly","de":"Low-Poly"},"purpose":{"en":"Build a model from simple solids, shape its faces and paint it.","de":"Ein Modell aus einfachen Körpern bauen, seine Flächen formen und es bemalen."},"example":"house"}]}</script>
 <script>(function showUnsupportedBrowserV1(view, messages, support) {
   if (support !== "none")
     return !1;
+  view.document.documentElement.setAttribute("data-semio-browser-support", "none");
   function show() {
     var page = view.document;
     if (page.querySelector("[data-semio=unsupported-browser]"))
@@ -47,7 +47,7 @@
   else
     view.document.addEventListener("DOMContentLoaded", show);
   return !0;
-})(window,{"en":"This browser cannot run the editors. They work in Chrome and Edge 137, Firefox 153, Safari and iOS 27, or newer.","de":"Dieser Browser kann die Editoren nicht ausführen. Sie laufen in Chrome und Edge 137, Firefox 153, Safari und iOS 27 oder neuer."},(function browserSupportV1(view) {
+})(window,{"en":"This browser cannot run the editors. Try Chrome 137, Edge 137, Firefox 153, Safari 27, or a later version.","de":"Dieser Browser kann die Editoren nicht ausführen. Verwenden Sie Chrome 137, Edge 137, Firefox 153, Safari 27 oder eine neuere Version."},(function browserSupportV1(view) {
   var wasm = view.WebAssembly, moduleWorkers = !1;
   try {
     new view.Worker("data:text/javascript,", { get type() {
@@ -65,7 +65,46 @@
 })(window));</script>
 </head>
   <body>
-    <script>(function bootProgressRuntime(config, scope, speak, totals, lacking) {
+    <script>(function replaceRefusedStorage(scope) {
+  try {
+    scope.localStorage.length;
+    scope.indexedDB?.open("semio-storage-probe");
+    return !1;
+  } catch {
+    const memory = () => {
+      const held = new Map;
+      return {
+        get length() {
+          return held.size;
+        },
+        key: (index) => [...held.keys()][index] ?? null,
+        getItem: (name) => held.get(String(name)) ?? null,
+        setItem: (name, value) => void held.set(String(name), String(value)),
+        removeItem: (name) => void held.delete(String(name)),
+        clear: () => held.clear()
+      };
+    };
+    for (const name of ["localStorage", "sessionStorage"])
+      Object.defineProperty(scope, name, { configurable: !0, value: memory() });
+    Object.defineProperty(scope, "indexedDB", { configurable: !0, value: void 0 });
+    const taken = new Map, request = (name, options, task) => {
+      const run = typeof options === "function" ? options : task, before = taken.get(name);
+      if (before && options?.ifAvailable)
+        return Promise.resolve().then(() => run(null));
+      const done = Promise.resolve(before).then(() => run({ name, mode: options?.mode ?? "exclusive" })), settled = done.then(() => {
+        return;
+      }, () => {
+        return;
+      });
+      taken.set(name, settled);
+      settled.then(() => taken.get(name) === settled && taken.delete(name));
+      return done;
+    };
+    if (scope.navigator)
+      Object.defineProperty(scope.navigator, "locks", { configurable: !0, value: { request, query: async () => ({ held: [], pending: [] }) } });
+    return !0;
+  }
+})(window);(function bootProgressRuntime(config, scope, speak, totals, lacking) {
   const page = scope.document;
   let stored = null;
   try {
@@ -85,6 +124,8 @@
     overlay.lang = languages[0];
   const card = element("div", "width:min(28rem,90vw);padding:16px;border:1px solid;border-radius:8px;background:Canvas;color:CanvasText", overlay), heading = element("p", "margin:0 0 8px", card), missing = lacking(config.requirements, scope);
   if (missing.length > 0) {
+    page.documentElement.setAttribute("data-semio-browser-support", "none");
+    overlay.setAttribute("data-semio", "unsupported-browser");
     overlay.setAttribute("role", "alert");
     heading.textContent = text("unsupported", { missing: (language) => missing.map((name) => config.languages[language].requirements[name]).join(", ") });
     return;
@@ -109,12 +150,12 @@
     render();
   };
   render();
-  const resources = new scope.PerformanceObserver((list) => {
+  const resources = typeof scope.PerformanceObserver === "function" ? new scope.PerformanceObserver((list) => {
     for (const entry of list.getEntries())
       if (entry.initiatorType !== "fetch")
         count(entry.name, null);
-  });
-  resources.observe({ type: "resource", buffered: !0 });
+  }) : void 0;
+  resources?.observe({ type: "resource", buffered: !0 });
   const port = typeof scope.BroadcastChannel === "function" ? new scope.BroadcastChannel(config.channel) : null, fail = () => {
     overlay.setAttribute("role", "alert");
     overlay.style.cssText = full;
@@ -125,8 +166,9 @@
     reload.textContent = text("reload");
     reload.onclick = () => scope.location.reload();
     stop();
-  }, failedScript = (event) => {
-    if (event.target?.tagName === "SCRIPT")
+  }, failedAsset = (event) => {
+    const target = event.target;
+    if (target?.tagName === "SCRIPT" || target?.tagName === "LINK" && target.relList.contains("stylesheet"))
       fail();
   };
   if (port)
@@ -136,7 +178,7 @@
       else
         count(event.data.url, event.data.loaded);
     };
-  scope.addEventListener("error", failedScript, !0);
+  scope.addEventListener("error", failedAsset, !0);
   const watch = new scope.MutationObserver(() => {
     if (page.querySelector(config.ready)) {
       stop();
@@ -147,11 +189,11 @@
   watch.observe(page.documentElement, { subtree: !0, childList: !0 });
   function stop() {
     watch.disconnect();
-    resources.disconnect();
+    resources?.disconnect();
     port?.close();
-    scope.removeEventListener("error", failedScript, !0);
+    scope.removeEventListener("error", failedAsset, !0);
   }
-})({files:[["🧶️bundles/⚛️renderer-mNZ-jKFv.js",13149848],["🧶️bundles/📇️plugin-registry-xs02fl03.js",13896],["🧶️bundles/🔌️plugin-source-CSseieTh.js",16852],["🧶️bundles/🚀️bootstrap-DPsCWFkh.js",126546],["🧶️bundles/🥾️playground-boot-Bt2aSr-a.js",11794],["🧶️bundles/🧱️foundation-BiuhtXk-.js",153963],["🧶️bundles/🪝️host-ports-DWWe5pQl.js",70181]],requirements:["webassembly","jspi","workers","decompression","webgl2","secure-context"],ready:"#root [data-ui-node-id], #root [data-semio-window-fault], #root [data-plugin-recovery], #root [data-shell-route-not-found], #root [data-semio-bootstrap-status][role=alert]",channel:"semio.boot-progress",languages:{"en":{"loading":"Loading {title}","amount":"{loaded} of {total} MB","unsupported":"This browser cannot run {title}. Missing: {missing}. Use a current version of Chrome or Edge.","failed":"Loading {title} failed. Check the connection and reload.","reload":"Reload","requirements":{"webassembly":"WebAssembly","jspi":"WebAssembly JavaScript Promise Integration (JSPI)","workers":"Web Workers","decompression":"DecompressionStream","webgl2":"WebGL 2","secure-context":"a secure connection (HTTPS)"}},"de":{"loading":"{title} wird geladen","amount":"{loaded} von {total} MB","unsupported":"Dieser Browser kann {title} nicht ausführen. Es fehlt: {missing}. Verwenden Sie eine aktuelle Version von Chrome oder Edge.","failed":"{title} konnte nicht geladen werden. Prüfen Sie die Verbindung und laden Sie neu.","reload":"Neu laden","requirements":{"webassembly":"WebAssembly","jspi":"WebAssembly JavaScript Promise Integration (JSPI)","workers":"Web Workers","decompression":"DecompressionStream","webgl2":"WebGL 2","secure-context":"eine sichere Verbindung (HTTPS)"}}}},window,function bootLanguages(preferred, offered) {
+})({files:[["assets/chunk-Bln5Qg7G.js",14011390],["assets/chunk-DEuKfDSI.js",199572],["assets/entry-ImeLB1rW.js",138439],["🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core.wasm.gz.bin",23880491],["🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core2.wasm.gz.bin",559],["🔌️plugin-modules/💠️lowpoly/semio_hub_lowpoly_component.core3.wasm.gz.bin",336]],requirements:["webassembly","jspi","workers","decompression","webgl2","secure-context"],ready:"#root [data-ui-node-id], #root [data-semio-window-fault], #root [data-plugin-recovery], #root [data-shell-route-not-found], #root [data-semio-bootstrap-status][role=alert]",channel:"semio.boot-progress",languages:{"en":{"loading":"Loading {title}","amount":"{loaded} of {total} MB","unsupported":"This browser cannot run {title} because it lacks {missing}. Try Chrome 137, Edge 137, Firefox 153, Safari 27, or a later version.","failed":"Loading {title} failed. Check the connection and reload.","reload":"Reload","requirements":{"webassembly":"WebAssembly","jspi":"WebAssembly JavaScript Promise Integration (JSPI)","workers":"Web Workers","decompression":"DecompressionStream","webgl2":"WebGL 2","secure-context":"a secure connection (HTTPS)"}},"de":{"loading":"{title} wird geladen","amount":"{loaded} von {total} MB","unsupported":"Dieser Browser kann {title} nicht ausführen, da {missing} fehlt. Verwenden Sie Chrome 137, Edge 137, Firefox 153, Safari 27 oder eine neuere Version.","failed":"{title} konnte nicht geladen werden. Prüfen Sie die Verbindung und laden Sie neu.","reload":"Neu laden","requirements":{"webassembly":"WebAssembly","jspi":"WebAssembly JavaScript Promise Integration (JSPI)","workers":"Web Workers","decompression":"DecompressionStream","webgl2":"WebGL 2","secure-context":"eine sichere Verbindung (HTTPS)"}}}},window,function bootLanguages(preferred, offered) {
   for (const tag of preferred) {
     const language = String(tag).toLowerCase().split("-")[0];
     if (offered.indexOf(language) >= 0)
@@ -183,7 +225,7 @@
   });
 });</script>
 
-    <div id="root"><style>[data-site-loading]{display:flex;flex-direction:column;gap:.75rem;align-items:center;justify-content:center;box-sizing:border-box;min-height:100%;padding:1rem;text-align:center;font-family:system-ui,sans-serif}[data-site-loading] p{margin:0}[data-site-loading] a{color:inherit;padding:.5rem}[data-site-loading] span[lang]{display:block}[data-lang=en] span[lang=de],[data-lang=de] span[lang=en]{display:none}</style><main data-site-loading><h1><span lang="en">Low-poly</span><span lang="de">Low-Poly</span></h1><p role="status"><span lang="en">The editor is loading …</span><span lang="de">Der Editor wird geladen …</span></p><p><span lang="en">About 33 MB are downloaded the first time.</span><span lang="de">Beim ersten Mal werden etwa 33 MB geladen.</span></p></main></div>
+    <div id="root"><style>html:not([data-semio-styled]) body{visibility:visible}#root>main:not([hidden]){display:flex;flex-direction:column;gap:.75rem;align-items:center;justify-content:center;box-sizing:border-box;min-height:100%;padding:1rem;text-align:center;font-family:system-ui,sans-serif}[data-site-loading] img{display:block;width:min(22rem,65vw,42vh);height:auto}#root>main p{margin:0}#root>main a,#root>main button{color:inherit;font:inherit;padding:.5rem}:where(#root>main) span[lang]{display:block}[data-lang=en] span[lang=de],[data-lang=de] span[lang=en]{display:none}</style><main data-site-loading><img src="/site/lowpoly.svg" alt="" width="128" height="96" decoding="async"><h1><span lang="en">Low-poly</span><span lang="de">Low-Poly</span></h1><p role="status"><span lang="en">The editor is loading …</span><span lang="de">Der Editor wird geladen …</span></p><noscript><style>[data-site-loading] [role=status]{display:none}</style><p><span lang="en">The editors need JavaScript.</span><span lang="de">Die Editoren brauchen JavaScript.</span></p></noscript><p><span lang="en">About 4 MB are downloaded the first time.</span><span lang="de">Beim ersten Mal werden etwa 4 MB geladen.</span></p></main><main data-site-startup-failure hidden><h1><span lang="en">The editor stopped</span><span lang="de">Der Editor wurde angehalten</span></h1><p role="alert"><span lang="en">It could not start or could not go on. Work saved in this browser is kept. Reload the page; if this happens again, this version of the editor does not run in your browser.</span><span lang="de">Er konnte nicht starten oder nicht weitermachen. In diesem Browser gespeicherte Arbeit bleibt erhalten. Lade die Seite neu; passiert es wieder, läuft diese Version des Editors in deinem Browser nicht.</span></p><button type="button"><span lang="en">Reload</span><span lang="de">Neu laden</span></button></main></div>
 <script type="application/json" id="semio-site-page">{"title":{"en":"Low-poly modeler","de":"Low-Poly-Modellierer"},"description":{"en":"Build a model from simple solids, shape its faces and paint it.","de":"Ein Modell aus einfachen Körpern bauen, seine Flächen formen und es bemalen."}}</script>
 <script>(function(){
 var d=document.documentElement,KEY="semio.os.config",LOG="os.config.ui-preferences",LOCALES=["en","de"];
@@ -194,7 +236,29 @@ function platform(){var list=navigator.languages||[navigator.language];for(var i
 function apply(locale){if(locale){d.setAttribute("data-lang",locale);d.lang=locale}}
 var page=JSON.parse(document.getElementById("semio-site-page").textContent),locale=stored()||platform();
 apply(locale);if(locale){document.title=page.title[locale];document.querySelector('meta[name="description"]').content=page.description[locale]}
+function stopped(){
+  var loading=document.querySelector("#root [data-site-loading]"),failure=document.querySelector("#root [data-site-startup-failure]");
+  if(!loading||!failure||!failure.hidden||document.getElementById("semio-loader")||d.getAttribute("data-semio-browser-support")==="none")return;
+  loading.hidden=true;
+  failure.hidden=false;
+}
+window.addEventListener("unhandledrejection",stopped);
+window.addEventListener("error",function(event){
+  var source=event.target;
+  if(source===window||source instanceof HTMLScriptElement&&(source.getAttribute("src")==="/semio-boot.js"||source.type==="module"&&source.src))stopped();
+},true);
+document.querySelector("[data-site-startup-failure] button").addEventListener("click",function(){location.reload()});
 })();</script>
     <script>(function(){function reveal(){document.documentElement.dataset.semioStyled="ready"}var link=document.getElementById("semio-play-styles");if(link){if(link.sheet)reveal();else link.addEventListener("load",reveal,{once:true})}else{reveal()}setTimeout(reveal,8000)})();</script>
-  </body>
+  <script>(function(){
+if(document.documentElement.getAttribute("data-semio-browser-support")==="none")return;
+var waiting=document.querySelectorAll("template[data-site-editor-module]");
+for(var i=0;i<waiting.length;i++){
+  var template=waiting[i],original=template.content.firstElementChild,next=document.createElement(original.localName);
+  for(var j=0;j<original.attributes.length;j++){var attr=original.attributes[j];next.setAttribute(attr.name,attr.value)}
+  if(next.localName==="script"&&!next.hasAttribute("async"))next.async=false;
+  template.replaceWith(next);
+}
+})();</script>
+</body>
 </html>

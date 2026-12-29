@@ -1,7 +1,7 @@
-function exact$4(value, keys) {
+function exact$4(value, keys2) {
   if (value === null || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) throw new Error("document query: invalid object");
   const object2 = value;
-  if (Object.keys(object2).length !== keys.length || keys.some((key2) => !Object.hasOwn(object2, key2))) throw new Error("document query: invalid fields");
+  if (Object.keys(object2).length !== keys2.length || keys2.some((key2) => !Object.hasOwn(object2, key2))) throw new Error("document query: invalid fields");
   return object2;
 }
 function bounded(value, maximum) {
@@ -47,7 +47,7 @@ function createActorInputWireV1() {
     for (let at2 = 0; at2 < length2; at2++) if (left[at2] !== right[at2]) return left[at2] - right[at2];
     return left.length - right.length;
   };
-  const varint = (out, value) => {
+  const varint2 = (out, value) => {
     let rest = BigInt(value);
     for (; ; ) {
       const byte = Number(rest & 0x7fn);
@@ -67,7 +67,7 @@ function createActorInputWireV1() {
   const inline = (out, value) => {
     const bytes2 = text2.encode(value);
     out.push(7);
-    varint(out, bytes2.length);
+    varint2(out, bytes2.length);
     for (const byte of bytes2) out.push(byte);
   };
   const write = (value, index, out) => {
@@ -84,19 +84,19 @@ function createActorInputWireV1() {
       if (at2 === void 0) inline(out, value);
       else {
         out.push(6);
-        varint(out, at2);
+        varint2(out, at2);
       }
       return;
     }
     if (value instanceof Uint8Array) {
       out.push(8);
-      varint(out, value.length);
+      varint2(out, value.length);
       for (const byte of value) out.push(byte);
       return;
     }
     if (Array.isArray(value)) {
       out.push(12);
-      varint(out, value.length);
+      varint2(out, value.length);
       for (const item of value) write(item, index, out);
       return;
     }
@@ -104,13 +104,13 @@ function createActorInputWireV1() {
     if (exact2 !== void 0) {
       if (exact2 < 0n || exact2 > 0xffffffffffffffffn) throw new Error("actor-input.integer");
       out.push(4);
-      varint(out, exact2);
+      varint2(out, exact2);
       return;
     }
     if (typeof value === "object") {
       const entries = Object.entries(value).map(([key2, item]) => [text2.encode(key2), key2, item]).sort((left, right) => compare2(left[0], right[0]));
       out.push(16);
-      varint(out, entries.length);
+      varint2(out, entries.length);
       for (const [, key2, item] of entries) {
         inline(out, key2);
         write(item, index, out);
@@ -135,13 +135,13 @@ function createActorInputWireV1() {
       const interned = [...counts].filter(([symbol, count]) => text2.encode(symbol).length <= 128 || count >= 2).map(([symbol]) => text2.encode(symbol)).sort(compare2);
       const index = new Map(interned.map((bytes2, at2) => [new TextDecoder().decode(bytes2), at2]));
       const out = [];
-      varint(out, interned.length);
+      varint2(out, interned.length);
       for (const bytes2 of interned) {
-        varint(out, bytes2.length);
+        varint2(out, bytes2.length);
         for (const byte of bytes2) out.push(byte);
       }
-      varint(out, 1);
-      varint(out, 1);
+      varint2(out, 1);
+      varint2(out, 1);
       out.push(17);
       write(value, index, out);
       return new Uint8Array(out);
@@ -543,7 +543,7 @@ function readVecBytes(bytes2, pos) {
   return result2;
 }
 function byteSink(byte, bytes2) {
-  const varint = (value) => {
+  const varint2 = (value) => {
     if (typeof value === "number") {
       let remaining = value;
       for (; remaining > 127; remaining = Math.floor(remaining / 128)) byte(remaining % 128 | 128);
@@ -554,7 +554,7 @@ function byteSink(byte, bytes2) {
       byte(Number(remaining));
     }
   };
-  return { byte, bytes: bytes2, varint };
+  return { byte, bytes: bytes2, varint: varint2 };
 }
 function encodeSized(walk2, admit2 = () => {
 }) {
@@ -884,12 +884,20 @@ function byteLink(file) {
   return linkOf(file.root, level, file.byteSize);
 }
 const hex$1 = (bytes2) => Array.from(bytes2, (byte) => byte.toString(16).padStart(2, "0")).join("");
-function byteLinks(link, bytes2) {
+function checksByteLink(link, bytes2) {
+  if (link.kind === "node" && (!Number.isSafeInteger(link.level) || link.level < 1 || !isByteSize(link.byteSize) || link.byteSize > span(link.level))) return false;
   const expected = link.kind === "chunk" ? link.bytes : Math.ceil(link.byteSize / span(link.level - 1)) * 32;
-  if (bytes2.length !== expected || blake3Hex(bytes2) !== link.hash) return null;
+  return bytes2.length === expected && blake3Hex(bytes2) === link.hash;
+}
+function nodeChildLink(link, bytes2, below, at2) {
+  const hash2 = hex$1(bytes2.subarray(at2 * 32, at2 * 32 + 32));
+  return linkOf(hash2, link.level - 1, Math.min(below, link.byteSize - at2 * below));
+}
+function byteLinks(link, bytes2) {
+  if (!checksByteLink(link, bytes2)) return null;
   if (link.kind === "chunk") return [];
   const below = span(link.level - 1);
-  return Array.from({ length: bytes2.length / 32 }, (_, at2) => linkOf(hex$1(bytes2.subarray(at2 * 32, at2 * 32 + 32)), link.level - 1, Math.min(below, link.byteSize - at2 * below)));
+  return Array.from({ length: bytes2.length / 32 }, (_, at2) => nodeChildLink(link, bytes2, below, at2));
 }
 function mutationEnvelopeToWire(envelope, timestamp, codec) {
   const packPayload = (value) => Array.from(codec.encode(value));
@@ -1167,7 +1175,7 @@ const DOCUMENT_BACKBONE_BATCH_LIMITS = {
   maximumSchemaBytes: MUTATION_DAG_IDENTIFIER_BYTES,
   maximumPayloadBytes: EDIT_MAXIMUM_BYTES
 };
-const DOCUMENT_BACKBONE_OPERATION_MAXIMUM_PAYLOAD_BYTES = 262144;
+const DOCUMENT_BACKBONE_OPERATION_MAXIMUM_PAYLOAD_BYTES = EDIT_MAXIMUM_BYTES;
 class DocumentBackboneBatchError extends Error {
   outcome;
   reason;
@@ -1766,7 +1774,7 @@ function decodePresencePeer(bytes2, pos) {
   if (flags > 32767) reader.fail("presence peer flags", `unknown flag bits set: ${flags.toString(16)}`);
   const connectedAtMs = reader.varint("presence peer connected at");
   if (connectedAtMs > PRESENCE_PEER_WIRE_LIMITS_V1.maximumConnectedAtMs) reader.fail("presence peer connected at", "limit exceeded");
-  const label = flags & 1 << 0 ? reader.text("presence peer label") : void 0;
+  const label2 = flags & 1 << 0 ? reader.text("presence peer label") : void 0;
   const presencePack = flags & 1 << 1 ? reader.blob("presence peer pack") : void 0;
   const userId = flags & 1 << 2 ? reader.text("presence peer user id") : void 0;
   const role = flags & 1 << 3 ? reader.text("presence peer role") : void 0;
@@ -1783,7 +1791,7 @@ function decodePresencePeer(bytes2, pos) {
   const typing = flags & 1 << 14 ? reader.typing() : void 0;
   if (reader.position !== bytes2.length) reader.fail("presence peer", "trailing bytes");
   pos[0] = reader.position;
-  return { actor, connectedAtMs, label, presencePack, userId, role, dragGhostJson, interaction, color, surface, views, ui, toolRun, principalKind, activeTool, historyEdit, ...typing === void 0 ? {} : { typing } };
+  return { actor, connectedAtMs, label: label2, presencePack, userId, role, dragGhostJson, interaction, color, surface, views, ui, toolRun, principalKind, activeTool, historyEdit, ...typing === void 0 ? {} : { typing } };
 }
 function decodePresenceToolRun(bytes2) {
   if (bytes2.length > PRESENCE_PEER_WIRE_LIMITS_V1.maximumEntryBytes) throw new Error("presence tool run bytes: limit exceeded");
@@ -2155,7 +2163,7 @@ function parseOriginalWireJson(text2) {
     return;
   }
 }
-const obj$1 = (v, keys) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const obj$1 = (v, keys2) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === keys2.length && keys2.every((k) => Object.hasOwn(v, k));
 const uint = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const octets$1 = (v, min, max) => Array.isArray(v) && v.length >= min && v.length <= max && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 255);
 const frontier$1 = (v) => obj$1(v, ["document_id", "head_edit_ordinal", "head_edit_id", "last_commit_seq", "chain_hash"]) && typeof v.document_id === "string" && typeof v.head_edit_id === "string" && uint(v.head_edit_ordinal) && uint(v.last_commit_seq) && octets$1(v.chain_hash, 32, 32);
@@ -2204,7 +2212,7 @@ function encodeUploadClient(v) {
   const s = JSON.stringify(v);
   return decodeUploadClient(s) ? s : void 0;
 }
-const object$6 = (value, keys) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key2) => Object.hasOwn(value, key2));
+const object$6 = (value, keys2) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === keys2.length && keys2.every((key2) => Object.hasOwn(value, key2));
 const natural$6 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const octets = (value, min, max) => Array.isArray(value) && value.length >= min && value.length <= max && value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255);
 const frontier = (value) => object$6(value, ["document_id", "head_edit_ordinal", "head_edit_id", "last_commit_seq", "chain_hash"]) && typeof value.document_id === "string" && typeof value.head_edit_id === "string" && natural$6(value.head_edit_ordinal) && natural$6(value.last_commit_seq) && octets(value.chain_hash, 32, 32);
@@ -2296,8 +2304,8 @@ function parseResolvedPluginViewState(value) {
     if (!Array.isArray(row.treeWindows) || row.treeWindows.length > VIEW_CONTEXT_TREE_WINDOWS) throw new Error("view context: tree window capacity exceeded");
     for (const item of row.treeWindows) {
       const request2 = object2(item);
-      const keys = Object.keys(request2).sort().join(",");
-      if (keys !== "bodyKey,nodeKey,offset,rows" && keys !== "bodyKey,nodeKey,offset,open,rows") throw new Error("view context: invalid tree window fields");
+      const keys2 = Object.keys(request2).sort().join(",");
+      if (keys2 !== "bodyKey,nodeKey,offset,rows" && keys2 !== "bodyKey,nodeKey,offset,open,rows") throw new Error("view context: invalid tree window fields");
       identifier(request2.bodyKey);
       identifier(request2.nodeKey);
       if (request2.open !== void 0 && typeof request2.open !== "boolean") throw new Error("view context: invalid tree window open state");
@@ -2595,6 +2603,26 @@ function encodePackValue(value) {
   result2.set(out.slice(from), to);
   return result2;
 }
+function faultUnsignedFields(fields2) {
+  const values = {};
+  for (const [key2, value] of Object.entries(fields2)) {
+    if (value === void 0 || value === null) continue;
+    if (isPackInteger(value) && value.kind === "uint") values[key2] = value;
+    else if (typeof value === "bigint" || typeof value === "number" && Number.isSafeInteger(value)) values[key2] = packUInt(BigInt(value));
+    else throw new Error(`fault.${key2}: expected an exact unsigned integer`);
+  }
+  return values;
+}
+function encodeFaultPack(fault) {
+  const progress2 = fault.retainedProgress ?? { copiedItems: 0, copiedBytes: 0, retainedCapacityBytes: 0, releasedBytes: 0 };
+  return encodePackValue({
+    ...fault,
+    retainedProgress: faultUnsignedFields(progress2),
+    ...fault.span && { span: faultUnsignedFields(fault.span) },
+    ...fault.source && { source: faultUnsignedFields(fault.source) },
+    ...fault.causes && { causes: fault.causes.map((cause2) => cause2.retainedProgress ? { ...cause2, retainedProgress: faultUnsignedFields(cause2.retainedProgress) } : cause2) }
+  });
+}
 function decodePackValue(bytes2) {
   const pos = [0];
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -2741,60 +2769,7 @@ function decodeInvocationResultPacks(frame2) {
   return { mutations: mutations.map((entry, index) => invocationResultMutation(entry, `invocation.mutations[${index}]`)), inverseGroup: invocationResultUndoGroup(decodePackWire(new Uint8Array(frame2.inverse_group), "invocation.inverseGroup"), "invocation.inverseGroup") };
 }
 const INVOCATION_RESULT_PACK_MAXIMUM_BYTES = EDIT_MAXIMUM_BYTES;
-const BACKBONE_HOT_MESSAGE_MAXIMUM_BYTES = EDIT_MAXIMUM_BYTES;
-const BACKBONE_GENESIS_MAXIMUM_BYTES = 4 * 1024 * 1024;
-const DOCUMENT_ARCHIVE_MAXIMUM_BYTES = EDIT_MAXIMUM_BYTES + 16 * 1024 * 1024;
-const COMMAND_REJECTION_CODES_V1 = ["hub.refused", "hub.unreadable", "local.read-only", "local.queue-full", "local.backbone-capacity", "local.backbone-duplicate", "local.backbone-pair-unavailable", "local.backbone-scope-mismatch", "local.backbone-malformed", "local.socket-frame-ceiling"];
-function writeOptU64(out, value) {
-  writeBool(out, value !== null);
-  if (value !== null) writeVarintU64(out, value);
-}
-function readOptU64(bytes2, pos) {
-  return readBool(bytes2, pos) ? readVarintU64(bytes2, pos) : null;
-}
-function writeOptU8(out, value) {
-  writeBool(out, value !== null);
-  if (value !== null) out.push(value);
-}
-function readOptU8(bytes2, pos) {
-  if (!readBool(bytes2, pos)) return null;
-  const byte = bytes2[pos[0]];
-  pos[0] += 1;
-  return byte;
-}
-function writeChildPackEntry(out, entry) {
-  writeStr(out, entry.slot);
-  writeStr(out, entry.child_id);
-  writeStr(out, entry.dialect);
-  writeBytes(out, entry.envelope_pack);
-  writeStr(out, entry.owner);
-}
-function readChildPackEntry(bytes2, pos) {
-  return { slot: readStr(bytes2, pos), child_id: readStr(bytes2, pos), dialect: readStr(bytes2, pos), envelope_pack: readBytes(bytes2, pos), owner: readStr(bytes2, pos) };
-}
-function writeVecChildPackEntry(out, entries) {
-  writeVarintU64(out, entries.length);
-  for (const entry of entries) writeChildPackEntry(out, entry);
-}
-function readVecChildPackEntry(bytes2, pos) {
-  const count = readVarintU64(bytes2, pos);
-  return Array.from({ length: count }, () => readChildPackEntry(bytes2, pos));
-}
-function writeVecChildHeadPackEntry(out, entries) {
-  writeVarintU64(out, entries.length);
-  for (const entry of entries) {
-    writeStr(out, entry.slot);
-    writeStr(out, entry.child_id);
-    writeStr(out, entry.dialect);
-    writeBytes(out, entry.head_pack);
-    writeStr(out, entry.owner);
-  }
-}
-function readVecChildHeadPackEntry(bytes2, pos) {
-  const count = readVarintU64(bytes2, pos);
-  if (count > DOCUMENT_ARCHIVE_MAXIMUM_MEMBERS) throw new Error("decodeAppFrame: child head count exceeds the member authority");
-  return Array.from({ length: count }, () => ({ slot: readStr(bytes2, pos), child_id: readStr(bytes2, pos), dialect: readStr(bytes2, pos), head_pack: readBytes(bytes2, pos), owner: readStr(bytes2, pos) }));
-}
+const DOCUMENT_ARCHIVE_MAXIMUM_BYTES = EDIT_MAXIMUM_BYTES + 64 * 1024 * 1024;
 const DOCUMENT_ARCHIVE_MAXIMUM_MEMBERS = 1024;
 function writeDocumentArchive(out, archive) {
   if (archive.members.length > DOCUMENT_ARCHIVE_MAXIMUM_MEMBERS) throw new Error("document archive exceeds its fixed 1024-member authority");
@@ -2856,7 +2831,7 @@ const ownedPackText = (entry) => [
   ARCHIVE_TEXT.encode(entry.owner.child_id),
   entry.envelope_pack
 ];
-function encodeDocumentArchiveBytes(archive) {
+function prepareDocumentArchiveEncoding(archive) {
   if (archive.members.length > DOCUMENT_ARCHIVE_MAXIMUM_MEMBERS) throw new Error("document archive exceeds its fixed 1024-member authority");
   const fields2 = archive.members.map(ownedPackText);
   let length2 = 1 + varintLength(archive.parent_pack.length) + archive.parent_pack.length + varintLength(archive.parent_spr.length) + archive.parent_spr.length + varintLength(archive.members.length);
@@ -2864,10 +2839,15 @@ function encodeDocumentArchiveBytes(archive) {
     length2 += varintLength(entry.ordinal);
     for (const field2 of fields2[index]) length2 += varintLength(field2.length) + field2.length;
   });
-  if (length2 > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("document archive exceeds its fixed byte authority");
-  const out = new Uint8Array(length2);
-  let at2 = 0;
-  const varint = (value) => {
+  return { fields: fields2, length: length2 };
+}
+function encodeWithPrefix(archive, prefix2, bounded2) {
+  const { fields: fields2, length: length2 } = prepareDocumentArchiveEncoding(archive);
+  if (bounded2 && length2 > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("document archive exceeds its fixed byte authority");
+  const out = new Uint8Array(length2 - 1 + prefix2.length);
+  out.set(prefix2);
+  let at2 = prefix2.length;
+  const varint2 = (value) => {
     let remaining = value;
     for (; ; ) {
       const byte = remaining & 127;
@@ -2880,19 +2860,24 @@ function encodeDocumentArchiveBytes(archive) {
     }
   };
   const bytes2 = (field2) => {
-    varint(field2.length);
+    varint2(field2.length);
     out.set(field2, at2);
     at2 += field2.length;
   };
-  out[at2++] = 1;
   bytes2(archive.parent_pack);
   bytes2(archive.parent_spr);
-  varint(archive.members.length);
+  varint2(archive.members.length);
   archive.members.forEach((entry, index) => {
-    varint(entry.ordinal);
+    varint2(entry.ordinal);
     for (const field2 of fields2[index]) bytes2(field2);
   });
   return out;
+}
+function encodeDocumentArchiveWithPrefix(archive, prefix2) {
+  return encodeWithPrefix(archive, prefix2, false);
+}
+function encodeDocumentArchiveBytes(archive) {
+  return encodeWithPrefix(archive, Uint8Array.of(1), true);
 }
 function decodeDocumentArchiveBytes(bytes2) {
   if (bytes2.length === 0 || bytes2.length > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("document archive exceeds its fixed byte authority");
@@ -2901,6 +2886,59 @@ function decodeDocumentArchiveBytes(bytes2) {
   const archive = readDocumentArchive(bytes2, pos);
   if (pos[0] !== bytes2.length) throw new Error("document archive: trailing bytes");
   return archive;
+}
+const BACKBONE_HOT_MESSAGE_MAXIMUM_BYTES = EDIT_MAXIMUM_BYTES;
+const BACKBONE_GENESIS_MAXIMUM_BYTES = 4 * 1024 * 1024;
+const COMMAND_REJECTION_CODES_V1 = ["hub.refused", "hub.unreadable", "local.read-only", "local.queue-full", "local.backbone-capacity", "local.backbone-duplicate", "local.backbone-pair-unavailable", "local.backbone-scope-mismatch", "local.backbone-malformed", "local.socket-frame-ceiling"];
+function writeOptU64(out, value) {
+  writeBool(out, value !== null);
+  if (value !== null) writeVarintU64(out, value);
+}
+function readOptU64(bytes2, pos) {
+  return readBool(bytes2, pos) ? readVarintU64(bytes2, pos) : null;
+}
+function writeOptU8(out, value) {
+  writeBool(out, value !== null);
+  if (value !== null) out.push(value);
+}
+function readOptU8(bytes2, pos) {
+  if (!readBool(bytes2, pos)) return null;
+  const byte = bytes2[pos[0]];
+  pos[0] += 1;
+  return byte;
+}
+function writeChildPackEntry(out, entry) {
+  writeStr(out, entry.slot);
+  writeStr(out, entry.child_id);
+  writeStr(out, entry.dialect);
+  writeBytes(out, entry.envelope_pack);
+  writeStr(out, entry.owner);
+}
+function readChildPackEntry(bytes2, pos) {
+  return { slot: readStr(bytes2, pos), child_id: readStr(bytes2, pos), dialect: readStr(bytes2, pos), envelope_pack: readBytes(bytes2, pos), owner: readStr(bytes2, pos) };
+}
+function writeVecChildPackEntry(out, entries) {
+  writeVarintU64(out, entries.length);
+  for (const entry of entries) writeChildPackEntry(out, entry);
+}
+function readVecChildPackEntry(bytes2, pos) {
+  const count = readVarintU64(bytes2, pos);
+  return Array.from({ length: count }, () => readChildPackEntry(bytes2, pos));
+}
+function writeVecChildHeadPackEntry(out, entries) {
+  writeVarintU64(out, entries.length);
+  for (const entry of entries) {
+    writeStr(out, entry.slot);
+    writeStr(out, entry.child_id);
+    writeStr(out, entry.dialect);
+    writeBytes(out, entry.head_pack);
+    writeStr(out, entry.owner);
+  }
+}
+function readVecChildHeadPackEntry(bytes2, pos) {
+  const count = readVarintU64(bytes2, pos);
+  if (count > DOCUMENT_ARCHIVE_MAXIMUM_MEMBERS) throw new Error("decodeAppFrame: child head count exceeds the member authority");
+  return Array.from({ length: count }, () => ({ slot: readStr(bytes2, pos), child_id: readStr(bytes2, pos), dialect: readStr(bytes2, pos), head_pack: readBytes(bytes2, pos), owner: readStr(bytes2, pos) }));
 }
 function writeWindowConfigPackEntry(out, entry) {
   writeStr(out, entry.window_id);
@@ -2954,10 +2992,10 @@ const DEV_STREAM_ROUTES = Object.freeze({
   pluginActivation: "plugin-modules.activation",
   backboneFolder: "backbone.folder"
 });
-function record$c(value, keys) {
+function record$c(value, keys2) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Artifact reference value must be an object");
   const row = value;
-  if (Object.keys(row).length !== keys.length || keys.some((key2) => !Object.hasOwn(row, key2))) throw new Error("Artifact reference fields do not match");
+  if (Object.keys(row).length !== keys2.length || keys2.some((key2) => !Object.hasOwn(row, key2))) throw new Error("Artifact reference fields do not match");
   return row;
 }
 function parseArtifactDialect(value) {
@@ -3442,6 +3480,10 @@ const receivingCause = record$a([field("type", literal("receiving")), ...receivi
 const effectCause = (type, child) => record$a([field("type", literal(type)), field("child", optional$1(child)), field("producerRefusal", nullableError), field("workRefusal", nullableError), field("receiving", receivingPrimaryCodec)]);
 const cause = tagged({ value: record$a([field("type", literal("value")), field("value", error)]), receiving: receivingCause, retirement: record$a([field("type", literal("retirement")), field("value", retirement)]), valueEffect: effectCause("valueEffect", error), receivingEffect: effectCause("receivingEffect", receivingPrimaryCodec), retirementEffect: effectCause("retirementEffect", retirement) });
 record$a([field("cause", optional$1(cause)), field("allocation", optional$1(allocation)), field("encodeEffect", optional$1(encodeEffect)), ...["receiptRefusal", "contextRefusal", "workRefusal", "settlementRefusal"].map((key2) => field(key2, nullableError)), field("progress", progress)], (parts) => new NativeSnapshotFailure(parts), 64);
+const $defs$4 = /* @__PURE__ */ JSON.parse('{"PluginTags":{"description":"Unlocalized group identifiers declared by a plugin. A plugin can belong to several groups.","type":"array","maxItems":256,"items":{"type":"string","maxLength":256,"pattern":"^[a-z0-9]+(-[a-z0-9]+)*$"},"uniqueItems":true,"default":[]},"CapabilityDescription":{"description":"💬️ What an agent-published verb says about itself in `semantics.description` — every `ActionDefinition`/`CommandDefinition` whose resolved `CapabilityAudience` is `agent` MUST declare one. The `LocalizedLabel` matrix (terminology × locale): every cell is one to three sentences on one line saying what the verb does, to what, and with which consequence; a destructive or export verb names exactly what is lost or written. English AND German, no default language. Three cross-field rules a JSON Schema cannot state are part of this contract and are enforced identically by Rust `catalog::description_problems` and TypeScript `capabilityDescriptionProblems` (`🌉️mcp/🗂️catalog`): the German cell differs from the English cell, no cell repeats the verb\'s own title in that locale, and no two verbs of one app share an English description.","type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/CapabilityDescriptionLocales"},"reuse":{"$ref":"#/$defs/CapabilityDescriptionLocales"}}},"CapabilityDescriptionLocales":{"description":"🌐️ One terminology row of a `CapabilityDescription`: an English and a German sentence, both required.","type":"object","additionalProperties":false,"required":["de","en"],"properties":{"de":{"$ref":"#/$defs/CapabilityDescriptionSentence"},"en":{"$ref":"#/$defs/CapabilityDescriptionSentence"}}},"CapabilityDescriptionSentence":{"description":"✍️ One cell of a `CapabilityDescription`: starts with a capital letter or digit, stays on one line, ends with sentence punctuation, and is long enough to name an object and a consequence.","type":"string","minLength":24,"maxLength":480,"pattern":"^[A-ZÄÖÜ0-9].*[.!?]$"},"AppRef":{"type":"object","additionalProperties":false,"required":["pluginId","appId"],"properties":{"pluginId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"Plugin","de":"Plugin"},"group":"app","order":10}},"appId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"App","de":"App"},"group":"app","order":20}}}},"AppRole":{"type":"string","enum":["viewer","editor"]},"ToolRunDefinition":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/ToolRunDefinition"},"ToolDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"keys":{"type":"string","minLength":1},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"UtilityDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"group":{"type":"string"},"groupLabel":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"keys":{"type":"string","minLength":1},"cursor":{"type":"string"},"category":{"enum":["selection","utilities","history","sync"]},"allowsActionsWhileActive":{"type":"boolean"},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"ShellFooterItemV1":{"type":"object","additionalProperties":false,"required":["id","placement","caption","logos"],"properties":{"id":{"type":"string","minLength":1},"placement":{"enum":["leading","trailing"]},"caption":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"separator":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"logos":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["href","src","alt"],"properties":{"href":{"type":"string","pattern":"^https://"},"src":{"type":"string","pattern":"^/"},"darkSrc":{"type":"string","pattern":"^/"},"alt":{"type":"string","minLength":1}}}}},"x-semio-formats":["🔣️jsonschema"]},"InputLabel":{"description":"🌐️ A localized input label or description: one text per locale ({en, de}), or the full LocalizedLabel matrix ({native: {en, de}, reuse: {en, de}}). Every locale is required and no text is empty — there is no default language.","oneOf":[{"$ref":"#/$defs/InputLabelLocales"},{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/InputLabelLocales"},"reuse":{"$ref":"#/$defs/InputLabelLocales"}}}],"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelLocales":{"description":"🌐️ One non-empty text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string","minLength":1},"de":{"type":"string","minLength":1}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariant":{"description":"🧷️ One payload-intrinsic invariant a schema states that JSON Schema draft-07 cannot express (a cross-field or ordering rule): a stable kebab-case id, which a refusal outcome (`🎯️outcome`, code mutation.invariant) names as `invariant`, and its description per locale.","type":"object","additionalProperties":false,"required":["id","description"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$"},"description":{"$ref":"#/$defs/InputLabelLocales"}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariants":{"description":"🧷️ The value of one x-semio-invariant annotation: the invariants the annotated schema node states, each id unique within the annotation (one id may annotate every node it governs). Read by parseSchemaInvariants (TypeScript) and the schema-mutation-payload-parity lint.","type":"array","minItems":1,"items":{"$ref":"#/$defs/SchemaInvariant"},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"FaultNoticeCode":{"description":"📢️ An app fault notice code: three or more dot-separated kebab segments — the app, the area, the refusal (generation3d.gumball.mesh-missing). Read by manifest::is_fault_notice_code (Rust) and isFaultNoticeCode (TypeScript).","type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2,}$"},"FaultNoticeText":{"description":"🗣️ One notice text: not blank, each {name} placeholder a param name ([a-z][A-Za-z0-9]*) filled from Fault.params, no other brace. That every cell of a notice names the same placeholders is checked by validate_fault_notices / validateFaultNotices.","allOf":[{"type":"string","pattern":"\\\\S"},{"type":"string","pattern":"^[^{}]*(?:\\\\{[a-z][A-Za-z0-9]*\\\\}[^{}]*)*$"}]},"FaultNoticeLocales":{"description":"🌐️ One notice text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"$ref":"#/$defs/FaultNoticeText"},"de":{"$ref":"#/$defs/FaultNoticeText"}}},"FaultNoticeDefinition":{"description":"📢️ One app-declared fault notice (design §20.12, AppDefinition.faultNotices): the code a guest refusal carries and its text in every terminology × locale cell. Codes are unique within an app (validate_fault_notices).","type":"object","additionalProperties":false,"required":["code","label"],"properties":{"code":{"$ref":"#/$defs/FaultNoticeCode"},"label":{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/FaultNoticeLocales"},"reuse":{"$ref":"#/$defs/FaultNoticeLocales"}}}}},"FaultNoticeTable":{"description":"📋️ An app\'s published fault notices, in declaration order.","type":"array","items":{"$ref":"#/$defs/FaultNoticeDefinition"}},"InputUi":{"description":"🎛️ The value of the x-semio-ui annotation on one mutation input (a leaf payload property or the $defs entry it references): UI facts only, never a validation constraint — hard bounds stay in the standard keywords. An outer annotation overrides the one on its $ref target key by key. Read by manifest::mutation_input_defs (Rust) and mutationInputDefs (TypeScript).","type":"object","additionalProperties":false,"properties":{"widget":{"enum":["slider","stepper","dial","toggle","select","segmented","text","multiline","vector","color","reference","hidden"]},"role":{"enum":["value","target","discriminator"]},"label":{"$ref":"#/$defs/InputLabel"},"description":{"$ref":"#/$defs/InputLabel"},"step":{"type":"number","exclusiveMinimum":0},"precision":{"type":"integer","minimum":0,"maximum":15},"softMin":{"type":"number"},"softMax":{"type":"number"},"snaps":{"type":"array","items":{"type":"number"}},"optionSource":{"description":"🗝️ A string choice\'s options when no enum lists them: the KEYS of the object this RFC 6901 pointer template leads to in the document the editor previews; each {field} segment takes the edited payload\'s top-level member of that name — an object\'s key, or, on an array, the record whose own member of that name equals it (/hostSnapshot/widgets/{id}/params). A UI fact only — the payload schema stays open, so the fold decides an unknown key.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"}}},"valueSource":{"description":"📸️ The document value a command form shows for this input when it opens: an RFC 6901 pointer into the artifact snapshot, where a {argument} segment picks the record of an array whose id equals that argument\'s value. argument names the form argument where it is not the property\'s own name. A UI fact only; a pointer that resolves to nothing leaves the declared default.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"},"argument":{"type":"string","minLength":1}}},"snapSource":{"oneOf":[{"type":"object","additionalProperties":false,"required":["step"],"properties":{"step":{"const":true}}},{"type":"object","additionalProperties":false,"required":["config"],"properties":{"config":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^(/.*)?$"}}}]},"unit":{"type":"string","minLength":1},"displayUnit":{"type":"string","minLength":1},"displayFactor":{"type":"number","not":{"const":0}},"scale":{"enum":["linear","log"]},"group":{"type":"string","minLength":1},"order":{"type":"integer"},"options":{"type":"object","additionalProperties":{"$ref":"#/$defs/InputLabel"}},"ref":{"type":"object","additionalProperties":false,"properties":{"kind":{"oneOf":[{"type":"string","minLength":1},{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}]},"domain":{"type":"string","minLength":1},"granularity":{"type":"string","minLength":1}}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelGlossary":{"description":"📚️ The framework input-label glossary (🛂️manifest/🔣️input-labels.json): a label in every locale for the most frequent mutation input names, the fallback when an input carries no x-semio-ui.label.","type":"object","additionalProperties":false,"required":["schema","labels"],"properties":{"schema":{"const":"semio.manifest.input-label-glossary/v1"},"labels":{"type":"object","minProperties":200,"additionalProperties":{"$ref":"#/$defs/InputLabelLocales"}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InteractionOwner":{"description":"The one slot that owns an interaction domain\'s selection: an app-wide Tool (mode tool or ambient tool) or a window-specific Utility. `broadcast` on the selection spec is peer presence, not window scope.","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"utility"},"id":{"type":"string","minLength":1}}}]},"PanelSlot":{"description":"The slot a custom panel tab fills: the UI of one app-wide Tool, or the app-wide shell status surface (operation progress and cancellation).","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"status"}}}]},"InteractionOwnerDefinition":{"type":"object","additionalProperties":false,"required":["interactionId","owner"],"properties":{"interactionId":{"type":"string","minLength":1},"owner":{"$ref":"#/$defs/InteractionOwner"}}},"PanelSlotDefinition":{"type":"object","additionalProperties":false,"required":["panelTabId","slot"],"properties":{"panelTabId":{"type":"string","minLength":1},"slot":{"$ref":"#/$defs/PanelSlot"}}},"AppScopes":{"description":"Scope declarations of one app. Ambient tools are always-on app-wide Tools that no mode lists.","type":"object","additionalProperties":false,"properties":{"windowCatalogue":{"type":"boolean","description":"The windows\' Actions panels show the grouped catalogue the app publishes with its engagements."},"ambientTools":{"type":"array","items":{"$ref":"#/$defs/ToolDefinition"}},"interactionOwners":{"type":"array","items":{"$ref":"#/$defs/InteractionOwnerDefinition"}},"panelSlots":{"type":"array","items":{"$ref":"#/$defs/PanelSlotDefinition"}}}}}');
+var schema$5 = {
+  $defs: $defs$4
+};
 const BODY_READERS = ["arrayBuffer", "blob", "bytes", "formData", "json", "text"];
 function boundedBody(response, signal, finish) {
   for (const name2 of BODY_READERS) {
@@ -4827,7 +4869,7 @@ function createActorBytePage(bytes2) {
   return Object.freeze(page);
 }
 const record$7 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
-const exact$3 = (value, keys) => Object.keys(value).length === keys.length && keys.every((key2) => Object.hasOwn(value, key2));
+const exact$3 = (value, keys2) => Object.keys(value).length === keys2.length && keys2.every((key2) => Object.hasOwn(value, key2));
 const hex = (value, length2) => typeof value === "string" && value.length === length2 && /^[0-9a-f]+$/u.test(value);
 function parseSignedOriginalMediaLoan(value, documentId) {
   const request2 = record$7(value);
@@ -4961,8 +5003,8 @@ function parseWitnessExchangeV1(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) throw Error("witness exchange: invalid record");
   const row = value;
   const offer = row.kind === "browser-actor-witness-offer", answer = row.kind === "browser-actor-witness-answer", cancel2 = row.kind === "browser-actor-witness-cancel";
-  const keys = offer ? ["bytes", "clientInstanceId", "kind", "offerId", "owner"] : answer ? ["accepted", "clientInstanceId", "kind", "offerId", "owner"] : ["clientInstanceId", "kind", "owner"];
-  if (!offer && !answer && !cancel2 || Object.keys(row).sort().join(",") !== keys.join(",") || typeof row.clientInstanceId !== "string" || !row.clientInstanceId || new TextEncoder().encode(row.clientInstanceId).length > 256 || !cancel2 && (typeof row.offerId !== "number" || !Number.isSafeInteger(row.offerId) || row.offerId < 1) || row.owner === null || typeof row.owner !== "object" || Array.isArray(row.owner)) throw Error("witness exchange: invalid owner");
+  const keys2 = offer ? ["bytes", "clientInstanceId", "kind", "offerId", "owner"] : answer ? ["accepted", "clientInstanceId", "kind", "offerId", "owner"] : ["clientInstanceId", "kind", "owner"];
+  if (!offer && !answer && !cancel2 || Object.keys(row).sort().join(",") !== keys2.join(",") || typeof row.clientInstanceId !== "string" || !row.clientInstanceId || new TextEncoder().encode(row.clientInstanceId).length > 256 || !cancel2 && (typeof row.offerId !== "number" || !Number.isSafeInteger(row.offerId) || row.offerId < 1) || row.owner === null || typeof row.owner !== "object" || Array.isArray(row.owner)) throw Error("witness exchange: invalid owner");
   if (Object.getPrototypeOf(row.owner) !== Object.prototype || Object.keys(row.owner).sort().join(",") !== "actionSequence,activationGeneration,appChannelVersion,instanceId,scope,surfaceRevision,verifiedSurfaceId") throw Error("witness exchange: invalid exact owner");
   const request2 = parseBrowserActorActionRequestV1({ ...row.owner, kind: "browser-actor-action", payload: { kind: "app-command", bytes: [1] } });
   const { kind: _kind, payload: _payload, ...owner2 } = request2;
@@ -4982,7 +5024,7 @@ const BROWSER_ACTOR_ACTION_MUTATION_MAXIMUM = 4096;
 const BROWSER_ACTOR_ACTION_HOST_EFFECT_MAXIMUM = 1;
 const BROWSER_ACTOR_ACTION_HISTORY_PATCH_MAXIMUM = 8;
 const BROWSER_ACTOR_OPERATION_COMPLETIONS_MAXIMUM = 4096;
-const BROWSER_ACTOR_ACTION_APP_CHANNEL_VERSION = 27;
+const BROWSER_ACTOR_ACTION_APP_CHANNEL_VERSION = 28;
 function object$3(value, path, required, optional2 = []) {
   if (value === null || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) throw new Error(`${path}: expected an object`);
   const record2 = value;
@@ -5219,7 +5261,7 @@ function parseArtifactActorMsg(message) {
     return { kind: "localMutations", envelopes: decodeCausalEnvelopeBatch(message.envelopes, replicationPackCodec) };
   }
   if (message.kind === "localDocumentArchive") {
-    if (!["archive,kind", "archive,kind,references"].includes(Object.keys(message).sort().join(",")) || message.references !== void 0 && (typeof message.references !== "string" || parseStoredReferenceLine(message.references) === null) || !(message.archive instanceof Uint8Array) || message.archive.length === 0 || message.archive.length > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("backbone worker request: invalid document archive");
+    if (!["archive,kind", "archive,kind,references"].includes(Object.keys(message).sort().join(",")) || message.references !== void 0 && (!Array.isArray(message.references) || !message.references.every((line) => typeof line === "string" && parseStoredReferenceLine(line) !== null)) || !(message.archive instanceof Uint8Array) || message.archive.length === 0 || message.archive.length > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("backbone worker request: invalid document archive");
     decodeDocumentArchiveBytes(message.archive);
     return { kind: "localDocumentArchive", archive: message.archive, ...message.references === void 0 ? {} : { references: message.references } };
   }
@@ -5352,7 +5394,7 @@ function base64StandardEncodeControlled(bytes2, control) {
   return chunks.join("");
 }
 const object$2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
-const fields = (v, keys) => Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const fields = (v, keys2) => Object.keys(v).length === keys2.length && keys2.every((k) => Object.hasOwn(v, k));
 const text$5 = (v) => typeof v === "string" && v.length > 0 && [...v].length <= 256;
 const bytes$2 = (v, maximum) => Array.isArray(v) && v.length > 0 && v.length <= maximum && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 255);
 function parseSignedOriginalMediaWorkerRequest(value) {
@@ -5367,6 +5409,17 @@ function parseSignedOriginalMediaWorkerRequest(value) {
   if (frame2?.kind === "page" && fields(frame2, ["kind", "index", "bytes"]) && typeof frame2.index === "number" && Number.isSafeInteger(frame2.index) && frame2.index >= 0 && frame2.index < Math.ceil(issued.maximumFileBytes / 4096) && bytes$2(frame2.bytes, 4096)) return { ...owner2, kind: "signed-original-media-cross", frame: { kind: "page", index: frame2.index, bytes: [...frame2.bytes] } };
   if ((frame2?.kind === "complete" || frame2?.kind === "cancel") && fields(frame2, ["kind"])) return { ...owner2, kind: "signed-original-media-cross", frame: { kind: frame2.kind } };
   throw new Error("signed-original-media.worker-request");
+}
+function parseCloseWireV1(value) {
+  const { kind: kind2, documentId, clientInstanceId, requestId: requestId2, spaceId, status } = value;
+  const valid = (id2) => typeof id2 === "string" && id2.length > 0;
+  if (!valid(documentId) || !valid(clientInstanceId) || !valid(requestId2) || spaceId !== void 0 && !valid(spaceId)) throw new Error("backbone worker: invalid close identity");
+  const identity2 = { documentId, clientInstanceId, requestId: requestId2, ...spaceId === void 0 ? {} : { spaceId } };
+  const keys2 = Object.keys(value).sort().join(",");
+  const fields2 = "clientInstanceId,documentId,kind,requestId" + (spaceId === void 0 ? "" : ",spaceId");
+  if ((kind2 === "prepareClose" || kind2 === "cancelClose" || kind2 === "commitClose") && keys2 === fields2) return { kind: kind2, ...identity2 };
+  if (kind2 === "closeReceipt" && keys2 === fields2 + ",status" && (status === "ready" || status === "unsaved" || status === "stale" || status === "cancelled" || status === "closed")) return { kind: kind2, ...identity2, status };
+  throw new Error("backbone worker: invalid close wire value");
 }
 const BACKBONE_WORKER_WIRE_MAGIC = 1;
 function parseBackboneWorkerWire(wire, decode2) {
@@ -5397,6 +5450,7 @@ function encodeBackboneWorkerRequest(request2) {
 }
 function decodeBackboneWorkerRequest(wire) {
   const parsed = parseBackboneWorkerWire(wire, (value) => value);
+  if (parsed.kind === "prepareClose" || parsed.kind === "cancelClose" || parsed.kind === "commitClose") return parseCloseWireV1(parsed);
   if (typeof parsed.kind === "string" && parsed.kind.startsWith("signed-original-media-")) return parseSignedOriginalMediaWorkerRequest(parsed);
   if (parsed.kind === "browser-actor-witness-answer" || parsed.kind === "browser-actor-witness-cancel") return parseWitnessExchangeV1(parsed);
   if (parsed.kind === "service-contributions") return parseInstalledServiceContributionsV1(parsed);
@@ -5590,13 +5644,13 @@ class DirectoryCommandError extends Error {
 const DIRECTORY_HTTP_TIMEOUT_MS = 1e4;
 const HUB_SESSION_CAPABILITY_PATTERN_V1 = /^session\.v1\.[0-9a-f]{32}\.[0-9a-f]{64}$/u;
 function exactRecordKeys(value, expected) {
-  const keys = Object.keys(value).sort();
-  return keys.length === expected.length && keys.every((key2, index) => key2 === [...expected].sort()[index]);
+  const keys2 = Object.keys(value).sort();
+  return keys2.length === expected.length && keys2.every((key2, index) => key2 === [...expected].sort()[index]);
 }
-function directoryProjectionRecord(value, keys) {
+function directoryProjectionRecord(value, keys2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
   const record2 = value;
-  return exactRecordKeys(record2, keys) ? record2 : void 0;
+  return exactRecordKeys(record2, keys2) ? record2 : void 0;
 }
 function directoryProjectionInteger(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -6055,6 +6109,7 @@ const APP_COMMAND_TAGS = {
   ReadDocumentIdentity: 41,
   ReadChildHeads: 42,
   MergeDocumentArchive: 43,
+  CopyDocumentArchive: 52,
   BeginProjectionCapture: 44,
   PollProjectionCapture: 45,
   ReadProjectionCapturePage: 46,
@@ -6104,6 +6159,12 @@ const APP_FRAME_TAGS = {
 };
 function encodeAppCommand(cmd) {
   const out = [];
+  const archive = "LoadDocumentArchive" in cmd ? [APP_COMMAND_TAGS.LoadDocumentArchive, cmd.LoadDocumentArchive] : "CopyDocumentArchive" in cmd ? [APP_COMMAND_TAGS.CopyDocumentArchive, cmd.CopyDocumentArchive] : "MergeDocumentArchive" in cmd ? [APP_COMMAND_TAGS.MergeDocumentArchive, cmd.MergeDocumentArchive] : null;
+  if (archive) {
+    out.push(archive[0]);
+    writeVarintU64(out, archive[1].seq);
+    return encodeDocumentArchiveWithPrefix(archive[1].archive, Uint8Array.from(out));
+  }
   if ("ReadDocumentIdentity" in cmd) {
     out.push(APP_COMMAND_TAGS.ReadDocumentIdentity);
     writeVarintU64Exact(out, cmd.ReadDocumentIdentity.seq);
@@ -6186,14 +6247,6 @@ function encodeAppCommand(cmd) {
   } else if ("ReadWindowConfigs" in cmd) {
     out.push(APP_COMMAND_TAGS.ReadWindowConfigs);
     writeVarintU64(out, cmd.ReadWindowConfigs.seq);
-  } else if ("LoadDocumentArchive" in cmd) {
-    out.push(APP_COMMAND_TAGS.LoadDocumentArchive);
-    writeVarintU64(out, cmd.LoadDocumentArchive.seq);
-    writeDocumentArchive(out, cmd.LoadDocumentArchive.archive);
-  } else if ("MergeDocumentArchive" in cmd) {
-    out.push(APP_COMMAND_TAGS.MergeDocumentArchive);
-    writeVarintU64(out, cmd.MergeDocumentArchive.seq);
-    writeDocumentArchive(out, cmd.MergeDocumentArchive.archive);
   } else if ("ReadDocumentArchive" in cmd) {
     out.push(APP_COMMAND_TAGS.ReadDocumentArchive);
     writeVarintU64(out, cmd.ReadDocumentArchive.seq);
@@ -6381,6 +6434,8 @@ function decodeAppCommand(bytes2) {
       return { ReadWindowConfigs: { seq: readVarintU64(bytes2, pos) } };
     case APP_COMMAND_TAGS.LoadDocumentArchive:
       return { LoadDocumentArchive: { seq: readVarintU64(bytes2, pos), archive: readDocumentArchive(bytes2, pos) } };
+    case APP_COMMAND_TAGS.CopyDocumentArchive:
+      return { CopyDocumentArchive: { seq: readVarintU64(bytes2, pos), archive: readDocumentArchive(bytes2, pos) } };
     case APP_COMMAND_TAGS.MergeDocumentArchive:
       return { MergeDocumentArchive: { seq: readVarintU64(bytes2, pos), archive: readDocumentArchive(bytes2, pos) } };
     case APP_COMMAND_TAGS.ReadDocumentArchive:
@@ -6937,7 +6992,7 @@ function faultDisplayMessage(faultBytes, decodePackValue2) {
 }
 const DOCUMENT_OPEN_CLIENT_INSTANCE_MAX_BYTES = 128;
 const DOCUMENT_OPEN_PLAN_MAX_TTL_MS = 3e4;
-const DOCUMENT_EXECUTION_PROTOCOL_APP_CHANNEL_VERSION_V1 = 27;
+const DOCUMENT_EXECUTION_PROTOCOL_APP_CHANNEL_VERSION_V1 = 28;
 const DOCUMENT_EXECUTION_TARGET_DESCRIPTOR_MAX_BYTES = 4 * 1024 * 1024;
 function surfaceOpensArtifactKindV1(pluginArtifactKinds, hostedArtifactKinds, apps, app, artifact) {
   const declares = (kinds) => kinds.some((kind2) => kind2.id === artifact.kind && kind2.schema === artifact.schema);
@@ -6992,16 +7047,16 @@ function deny$1() {
 function data$1(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return deny$1();
   const output = /* @__PURE__ */ Object.create(null);
-  const keys = Reflect.ownKeys(value);
-  if (keys.length > 9) return deny$1();
-  for (const key2 of keys) {
+  const keys2 = Reflect.ownKeys(value);
+  if (keys2.length > 9) return deny$1();
+  for (const key2 of keys2) {
     const field2 = Object.getOwnPropertyDescriptor(value, key2);
     if (typeof key2 !== "string" || !field2.enumerable || !("value" in field2)) return deny$1();
     output[key2] = field2.value;
   }
   return output;
 }
-function digest$1(value) {
+function digest$2(value) {
   return typeof value === "string" && /^(?!0{64}$)[0-9a-f]{64}$/u.test(value) ? value : deny$1();
 }
 function interfaces(value) {
@@ -7024,11 +7079,11 @@ function parse$1(value, source, renderer, lease) {
     if (Object.keys(row).length !== 1 || renderer !== "react" && renderer !== "wgpu") return deny$1();
     return Object.freeze({ kind: "none" });
   }
-  const keys = ["kind", "schema", "codegenPolicy", "sha256", "sourceComponentSha256", "sourceDescriptorByteSha256", "policySha256", "importInterfaces", ...lease ? ["byteLength"] : []];
-  if (row.kind !== "closed-browser-actor" || renderer !== "wasm" || row.schema !== "semio.os.closed-browser-actor.v1" || row.codegenPolicy !== "semio.os.browser-jco-1.39.0-jspi.v1" || Object.keys(row).length !== keys.length || !keys.every((key2) => Object.hasOwn(row, key2))) return deny$1();
-  const component = digest$1(row.sourceComponentSha256), descriptor = digest$1(row.sourceDescriptorByteSha256);
+  const keys2 = ["kind", "schema", "codegenPolicy", "sha256", "sourceComponentSha256", "sourceDescriptorByteSha256", "policySha256", "importInterfaces", ...lease ? ["byteLength"] : []];
+  if (row.kind !== "closed-browser-actor" || renderer !== "wasm" || row.schema !== "semio.os.closed-browser-actor.v1" || row.codegenPolicy !== "semio.os.browser-jco-1.39.0-jspi.v1" || Object.keys(row).length !== keys2.length || !keys2.every((key2) => Object.hasOwn(row, key2))) return deny$1();
+  const component = digest$2(row.sourceComponentSha256), descriptor = digest$2(row.sourceDescriptorByteSha256);
   if (component !== source.componentSha256 || descriptor !== source.descriptorByteSha256) return deny$1();
-  return Object.freeze({ kind: row.kind, schema: row.schema, codegenPolicy: row.codegenPolicy, sha256: digest$1(row.sha256), sourceComponentSha256: component, sourceDescriptorByteSha256: descriptor, policySha256: digest$1(row.policySha256), importInterfaces: interfaces(row.importInterfaces), ...lease ? { byteLength: length(row.byteLength) } : {} });
+  return Object.freeze({ kind: row.kind, schema: row.schema, codegenPolicy: row.codegenPolicy, sha256: digest$2(row.sha256), sourceComponentSha256: component, sourceDescriptorByteSha256: descriptor, policySha256: digest$2(row.policySha256), importInterfaces: interfaces(row.importInterfaces), ...lease ? { byteLength: length(row.byteLength) } : {} });
 }
 function parseDocumentOpenBrowserActorV1(value, source, renderer) {
   return parse$1(value, source, renderer, false);
@@ -7050,20 +7105,20 @@ function sameDocumentBrowserActorV1(left, right) {
   return left.schema === right.schema && left.codegenPolicy === right.codegenPolicy && left.sha256 === right.sha256 && left.sourceComponentSha256 === right.sourceComponentSha256 && left.sourceDescriptorByteSha256 === right.sourceDescriptorByteSha256 && left.policySha256 === right.policySha256 && left.importInterfaces.length === right.importInterfaces.length && left.importInterfaces.every((entry, index) => entry === right.importInterfaces[index]) && ("byteLength" in left ? "byteLength" in right && left.byteLength === right.byteLength : !("byteLength" in right));
 }
 const $defs$3 = { "ComponentSha256": { "pattern": "^[0-9a-f]{64}$(?![\\s\\S])" }, "ComponentPluginId": { "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$(?![\\s\\S])" }, "ComponentPackageId": { "pattern": "^semio:[a-z0-9]+(?:-[a-z0-9]+)*$(?![\\s\\S])" }, "ComponentProfilePolicies": { "const": { "release": { "directory": "dist/components/release", "maximumBytes": 1073741824, "shipped": true }, "prototype": { "directory": "dist/components/prototype", "maximumBytes": 536870912, "shipped": false } } }, "ComponentReceiptV1": { "required": ["schema", "pluginId", "packageId", "profile", "target", "wasmSha256", "wasmBytes", "semanticDescriptorSha256", "toolchain", "sourceTreeDigest", "provenanceSha256"], "properties": { "schema": { "const": "semio.plugin.component-receipt/v1" }, "target": { "const": "wasm32-wasip2" }, "wasmBytes": { "minimum": 8 }, "toolchain": { "pattern": "^rustc [0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-z]+)? \\([0-9a-f]{40}\\)$(?![\\s\\S])" } } } };
-var schema$3 = {
+var schema$4 = {
   $defs: $defs$3
 };
-const COMPONENT_RECEIPT_SCHEMA_ID = schema$3.$defs.ComponentReceiptV1.properties.schema.const;
-const COMPONENT_TARGET = schema$3.$defs.ComponentReceiptV1.properties.target.const;
-const COMPONENT_PROFILE_POLICIES = Object.freeze(Object.fromEntries(Object.entries(schema$3.$defs.ComponentProfilePolicies.const).map(([profile, policy2]) => [profile, Object.freeze({ directory: policy2.directory, maximumBytes: policy2.maximumBytes, shipped: policy2.shipped })])));
+const COMPONENT_RECEIPT_SCHEMA_ID = schema$4.$defs.ComponentReceiptV1.properties.schema.const;
+const COMPONENT_TARGET = schema$4.$defs.ComponentReceiptV1.properties.target.const;
+const COMPONENT_PROFILE_POLICIES = Object.freeze(Object.fromEntries(Object.entries(schema$4.$defs.ComponentProfilePolicies.const).map(([profile, policy2]) => [profile, Object.freeze({ directory: policy2.directory, maximumBytes: policy2.maximumBytes, shipped: policy2.shipped })])));
 const SHIPPED_COMPONENT_MAX_BYTES = COMPONENT_PROFILE_POLICIES["release"].maximumBytes;
 COMPONENT_PROFILE_POLICIES["prototype"].maximumBytes;
-const RECEIPT_KEYS = Object.freeze([...schema$3.$defs.ComponentReceiptV1.required]);
-const SHA256 = new RegExp(schema$3.$defs.ComponentSha256.pattern, "u");
-const PLUGIN_ID = new RegExp(schema$3.$defs.ComponentPluginId.pattern, "u");
-const PACKAGE_ID = new RegExp(schema$3.$defs.ComponentPackageId.pattern, "u");
-const TOOLCHAIN = new RegExp(schema$3.$defs.ComponentReceiptV1.properties.toolchain.pattern, "u");
-const MINIMUM_WASM_BYTES = schema$3.$defs.ComponentReceiptV1.properties.wasmBytes.minimum;
+const RECEIPT_KEYS = Object.freeze([...schema$4.$defs.ComponentReceiptV1.required]);
+const SHA256 = new RegExp(schema$4.$defs.ComponentSha256.pattern, "u");
+const PLUGIN_ID = new RegExp(schema$4.$defs.ComponentPluginId.pattern, "u");
+const PACKAGE_ID = new RegExp(schema$4.$defs.ComponentPackageId.pattern, "u");
+const TOOLCHAIN = new RegExp(schema$4.$defs.ComponentReceiptV1.properties.toolchain.pattern, "u");
+const MINIMUM_WASM_BYTES = schema$4.$defs.ComponentReceiptV1.properties.wasmBytes.minimum;
 function componentToolchainV1(identity2) {
   return TOOLCHAIN.test(identity2);
 }
@@ -7078,8 +7133,8 @@ function encodeComponentReceiptV1(receipt2) {
 function componentReceiptValueV1(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("component receipt is not a JSON object");
   const record2 = value;
-  const keys = Object.keys(record2);
-  if (keys.length !== RECEIPT_KEYS.length || keys.some((key2) => !RECEIPT_KEYS.includes(key2))) throw new Error(`component receipt members must be exactly ${RECEIPT_KEYS.join(", ")}`);
+  const keys2 = Object.keys(record2);
+  if (keys2.length !== RECEIPT_KEYS.length || keys2.some((key2) => !RECEIPT_KEYS.includes(key2))) throw new Error(`component receipt members must be exactly ${RECEIPT_KEYS.join(", ")}`);
   if (record2.schema !== COMPONENT_RECEIPT_SCHEMA_ID) throw new Error(`component receipt schema must be ${COMPONENT_RECEIPT_SCHEMA_ID}`);
   if (typeof record2.pluginId !== "string" || !PLUGIN_ID.test(record2.pluginId)) throw new Error("component receipt pluginId is not a plugin id");
   if (typeof record2.packageId !== "string" || !PACKAGE_ID.test(record2.packageId)) throw new Error("component receipt packageId is not a package id");
@@ -7395,6 +7450,260 @@ var axes = {
 };
 axes.locales.map((row) => row.id);
 axes.terminologies.map((row) => row.id);
+function jsonSchemaSubsetObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function jsonSchemaSubsetValueEquals(left, right) {
+  if (left === right) return true;
+  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null || Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left)) return left.length === right.length && left.every((member, index) => jsonSchemaSubsetValueEquals(member, right[index]));
+  const a = left, b = right, keys2 = Object.keys(a);
+  return keys2.length === Object.keys(b).length && keys2.every((key2) => Object.hasOwn(b, key2) && jsonSchemaSubsetValueEquals(a[key2], b[key2]));
+}
+function jsonSchemaSubsetValueKey(value) {
+  if (Array.isArray(value)) return `[${value.map(jsonSchemaSubsetValueKey).join(",")}]`;
+  if (value !== null && typeof value === "object") return `{${Object.keys(value).sort().map((key2) => `${JSON.stringify(key2)}:${jsonSchemaSubsetValueKey(Reflect.get(value, key2))}`).join(",")}}`;
+  return `${typeof value}:${JSON.stringify(value)}`;
+}
+function jsonSchemaSubsetDuplicates(values) {
+  const buckets = /* @__PURE__ */ new Map();
+  for (const value of values) {
+    const key2 = jsonSchemaSubsetValueKey(value), bucket = buckets.get(key2);
+    if (bucket?.some((previous) => jsonSchemaSubsetValueEquals(previous, value))) return true;
+    if (bucket) bucket.push(value);
+    else buckets.set(key2, [value]);
+  }
+  return false;
+}
+function jsonSchemaSubsetTypeMatches(type, value) {
+  if (Array.isArray(type)) return type.some((candidate) => jsonSchemaSubsetTypeMatches(candidate, value));
+  if (type === "object") return jsonSchemaSubsetObject(value) !== void 0;
+  if (type === "array") return Array.isArray(value);
+  if (type === "string") return typeof value === "string";
+  if (type === "integer") return typeof value === "number" && Number.isInteger(value);
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  if (type === "boolean") return typeof value === "boolean";
+  if (type === "null") return value === null;
+  return true;
+}
+function jsonSchemaSubsetStringLength(value) {
+  let length2 = value.length;
+  for (let index = 0; index + 1 < value.length; index++) {
+    const high = value.charCodeAt(index);
+    if (high >= 55296 && high <= 56319) {
+      const low = value.charCodeAt(index + 1);
+      if (low >= 56320 && low <= 57343) {
+        length2--;
+        index++;
+      }
+    }
+  }
+  return length2;
+}
+function schemaUriReference(value) {
+  const source = value.split("#", 1)[0], question = source.indexOf("?"), hierarchy = question < 0 ? source : source.slice(0, question), query = question < 0 ? void 0 : source.slice(question + 1), colon = hierarchy.indexOf(":");
+  const scheme = colon > 0 && /^[A-Za-z][A-Za-z0-9+.-]*$/.test(hierarchy.slice(0, colon)) ? hierarchy.slice(0, colon) : void 0, rest = scheme === void 0 ? hierarchy : hierarchy.slice(colon + 1);
+  if (!rest.startsWith("//")) return { scheme, path: rest, query };
+  const slash = rest.indexOf("/", 2);
+  return { scheme, authority: slash < 0 ? rest.slice(2) : rest.slice(2, slash), path: slash < 0 ? "" : rest.slice(slash), query };
+}
+function schemaUriPathWithoutDots(path) {
+  let output = "";
+  while (path.length) {
+    if (path.startsWith("../")) path = path.slice(3);
+    else if (path.startsWith("./")) path = path.slice(2);
+    else if (path.startsWith("/./")) path = path.slice(2);
+    else if (path === "/.") path = "/";
+    else if (path.startsWith("/../") || path === "/..") {
+      path = path === "/.." ? "/" : path.slice(3);
+      output = output.slice(0, Math.max(0, output.lastIndexOf("/")));
+    } else if (path === "." || path === "..") path = "";
+    else {
+      const slash = path.indexOf("/", path.startsWith("/") ? 1 : 0), end = slash < 0 ? path.length : slash;
+      output += path.slice(0, end);
+      path = path.slice(end);
+    }
+  }
+  return output;
+}
+function resolveSchemaDocumentReference(value, base) {
+  const reference = schemaUriReference(value), parent = schemaUriReference(base ?? ""), scheme = reference.scheme ?? parent.scheme, authority2 = reference.scheme !== void 0 ? reference.authority : reference.authority ?? parent.authority;
+  let path, query;
+  if (reference.scheme !== void 0 || reference.authority !== void 0) {
+    path = schemaUriPathWithoutDots(reference.path);
+    query = reference.query;
+  } else if (reference.path === "") {
+    path = schemaUriPathWithoutDots(parent.path);
+    query = reference.query ?? parent.query;
+  } else if (reference.path.startsWith("/")) {
+    path = schemaUriPathWithoutDots(reference.path);
+    query = reference.query;
+  } else {
+    const prefix2 = parent.authority !== void 0 && parent.path === "" ? "/" : parent.path.slice(0, parent.path.lastIndexOf("/") + 1);
+    path = schemaUriPathWithoutDots(prefix2 + reference.path);
+    query = reference.query;
+  }
+  return (scheme === void 0 ? "" : scheme + ":") + (authority2 === void 0 ? "" : "//" + authority2) + path + (query === void 0 ? "" : "?" + query);
+}
+function jsonSchemaSubsetResolve(scope2, reference) {
+  const hash2 = reference.indexOf("#"), document = hash2 < 0 ? reference : reference.slice(0, hash2), fragment = decodeURIComponent(hash2 < 0 ? "" : reference.slice(hash2 + 1)), id2 = resolveSchemaDocumentReference(document, typeof jsonSchemaSubsetObject(scope2.root)?.$id === "string" ? jsonSchemaSubsetObject(scope2.root).$id : void 0);
+  const currentId = jsonSchemaSubsetObject(scope2.root)?.$id, originalId = jsonSchemaSubsetObject(scope2.originalRoot)?.$id;
+  const root = document === "" || typeof currentId === "string" && resolveSchemaDocumentReference(currentId) === id2 ? scope2.root : typeof originalId === "string" && resolveSchemaDocumentReference(originalId) === id2 ? scope2.originalRoot : scope2.documents.get(id2);
+  if (root === void 0 || fragment !== "" && !fragment.startsWith("/")) return void 0;
+  let target = root;
+  if (fragment !== "") for (const segment of fragment.slice(1).split("/")) {
+    const key2 = segment.replace(/~1/g, "/").replace(/~0/g, "~");
+    target = Array.isArray(target) ? /^(?:0|[1-9][0-9]*)$/.test(key2) ? target[Number(key2)] : void 0 : jsonSchemaSubsetObject(target)?.[key2];
+  }
+  return target === void 0 ? void 0 : { ...scope2, root, target };
+}
+function jsonSchemaSubsetDocuments(documents) {
+  const indexed = /* @__PURE__ */ new Map();
+  for (const document of documents) {
+    const declared = jsonSchemaSubsetObject(document)?.$id;
+    if (typeof declared !== "string") throw Error("sibling schema document requires an id");
+    const id2 = resolveSchemaDocumentReference(declared);
+    if (indexed.has(id2)) throw Error("duplicate sibling schema id " + id2);
+    indexed.set(id2, document);
+  }
+  return indexed;
+}
+function jsonSchemaSubsetSnapshot(value, copies = /* @__PURE__ */ new Map()) {
+  if (typeof value !== "object" || value === null) return value;
+  const prior = copies.get(value);
+  if (prior !== void 0) return prior;
+  const result2 = Array.isArray(value) ? new Array(value.length) : /* @__PURE__ */ Object.create(null);
+  copies.set(value, result2);
+  for (const key2 of Object.keys(value)) Reflect.set(result2, key2, jsonSchemaSubsetSnapshot(Reflect.get(value, key2), copies));
+  return result2;
+}
+const jsonSchemaSubsetLinearPatterns = /* @__PURE__ */ new Map([[String.raw`^(?!/)(?!.*(?:^|/)\.\.(?:/|$))(?!.*\\)(?!.*\u0000).+$`, String.raw`^(?=[^\n\r\u2028\u2029])(?!/)(?:(?!\.\.(?:/|$))[^/\\\u0000\n\r\u2028\u2029]*(?:/|$))+$`]]);
+function jsonSchemaSubsetPattern(source) {
+  return new RegExp(jsonSchemaSubsetLinearPatterns.get(source) ?? source, "u");
+}
+function compileJsonSchemaSubset(schema2, root = schema2, documents = []) {
+  const snapshot = jsonSchemaSubsetSnapshot({ schema: schema2, root, documents });
+  return compileJsonSchemaSubsetSnapshot(snapshot.schema, { root: snapshot.root, originalRoot: snapshot.root, documents: jsonSchemaSubsetDocuments(snapshot.documents) });
+}
+function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
+  const plans = /* @__PURE__ */ new Map();
+  const prepare = (schema22, scope22) => {
+    const contract2 = jsonSchemaSubsetObject(schema22);
+    if (!contract2) {
+      if (schema22 === true) return () => [];
+      if (schema22 === false) return (_value, path) => [`${path} is refused by its false schema`];
+      throw new Error("Schema object or boolean required");
+    }
+    let scoped = plans.get(scope22.root);
+    if (!scoped) {
+      scoped = /* @__PURE__ */ new Map();
+      plans.set(scope22.root, scoped);
+    }
+    const prior = scoped.get(contract2);
+    if (prior) return prior;
+    let ready2;
+    const check2 = (value, path) => ready2(value, path);
+    scoped.set(contract2, check2);
+    const resolved = typeof contract2.$ref === "string" ? scope22.references ? scope22.references.has(contract2) ? { ...scope22, target: scope22.references.get(contract2) } : void 0 : jsonSchemaSubsetResolve(scope22, contract2.$ref) : void 0;
+    if (typeof contract2.$ref === "string" && !resolved) throw new Error("Unresolvable schema reference " + contract2.$ref);
+    const reference = resolved ? prepare(resolved.target, resolved) : void 0;
+    const all = Array.isArray(contract2.allOf) ? contract2.allOf.map((member) => prepare(member, scope22)) : [];
+    const any = Array.isArray(contract2.anyOf) ? contract2.anyOf.map((member) => prepare(member, scope22)) : void 0;
+    const one2 = Array.isArray(contract2.oneOf) ? contract2.oneOf.map((member) => prepare(member, scope22)) : void 0;
+    const excluded = "not" in contract2 ? prepare(contract2.not, scope22) : void 0;
+    const condition = "if" in contract2 ? prepare(contract2.if, scope22) : void 0;
+    const consequent = "then" in contract2 ? prepare(contract2.then, scope22) : void 0;
+    const alternative = "else" in contract2 ? prepare(contract2.else, scope22) : void 0;
+    const enums = Array.isArray(contract2.enum) ? contract2.enum : void 0;
+    const pattern = typeof contract2.pattern === "string" ? jsonSchemaSubsetPattern(contract2.pattern) : void 0;
+    const minimumLength = typeof contract2.minLength === "number" ? contract2.minLength : void 0;
+    const maximumLength = typeof contract2.maxLength === "number" ? contract2.maxLength : void 0;
+    const tuple = Array.isArray(contract2.items) ? contract2.items.map((member) => prepare(member, scope22)) : void 0;
+    const items = tuple === void 0 && "items" in contract2 ? prepare(contract2.items, scope22) : void 0;
+    const additionalItems = tuple !== void 0 && "additionalItems" in contract2 ? prepare(contract2.additionalItems, scope22) : void 0;
+    const contains = "contains" in contract2 ? prepare(contract2.contains, scope22) : void 0;
+    const required = Array.isArray(contract2.required) ? contract2.required.filter((key2) => typeof key2 === "string") : [];
+    const dependencies = Object.entries(jsonSchemaSubsetObject(contract2.dependencies) ?? {}).map(([key2, value]) => [key2, Array.isArray(value) ? value.filter((name2) => typeof name2 === "string") : prepare(value, scope22)]);
+    const properties = jsonSchemaSubsetObject(contract2.properties) ?? {};
+    const entries = Object.entries(properties).map(([key2, child]) => [key2, prepare(child, scope22)]);
+    const patterns = Object.entries(jsonSchemaSubsetObject(contract2.patternProperties) ?? {}).map(([pattern2, child]) => [new RegExp(pattern2, "u"), prepare(child, scope22)]);
+    const names = "propertyNames" in contract2 ? prepare(contract2.propertyNames, scope22) : void 0;
+    const additional = jsonSchemaSubsetObject(contract2.additionalProperties) ? prepare(contract2.additionalProperties, scope22) : void 0;
+    ready2 = (value, path) => {
+      const errors = [];
+      if (reference) errors.push(...reference(value, path));
+      if ("const" in contract2 && !jsonSchemaSubsetValueEquals(value, contract2.const)) errors.push(`${path} must equal its const`);
+      if (enums && !enums.some((candidate) => jsonSchemaSubsetValueEquals(value, candidate))) errors.push(`${path} must be an allowed enum value`);
+      for (const member of all) errors.push(...member(value, path));
+      if (any && !any.some((member) => member(value, path).length === 0)) errors.push(`${path} must match one anyOf branch`);
+      if (one2) {
+        const failures = one2.map((member) => member(value, path)), matched = failures.filter((branch) => branch.length === 0).length;
+        if (matched !== 1) errors.push(`${path} must match exactly one oneOf branch (${matched} matched${matched ? "" : "; first error per branch: " + failures.map((branch, index) => `#${index} ${branch[0]}`).join(" | ")})`);
+      }
+      if (excluded && excluded(value, path).length === 0) errors.push(`${path} must not match its not schema`);
+      if (condition) {
+        const branch = condition(value, path).length === 0 ? consequent : alternative;
+        if (branch) errors.push(...branch(value, path));
+      }
+      if (!jsonSchemaSubsetTypeMatches(contract2.type, value)) {
+        errors.push(`${path} must be ${String(contract2.type)}`);
+        return errors;
+      }
+      if (typeof value === "string") {
+        if (minimumLength !== void 0 || maximumLength !== void 0) {
+          const length2 = jsonSchemaSubsetStringLength(value);
+          if (minimumLength !== void 0 && length2 < minimumLength) errors.push(`${path} must contain at least ${minimumLength} character(s)`);
+          if (maximumLength !== void 0 && length2 > maximumLength) errors.push(`${path} must contain at most ${maximumLength} character(s)`);
+        }
+        if (pattern && !pattern.test(value)) errors.push(`${path} must match ${contract2.pattern}`);
+      }
+      if (typeof value === "number" && typeof contract2.minimum === "number" && value < contract2.minimum) errors.push(`${path} must be at least ${contract2.minimum}`);
+      if (typeof value === "number" && typeof contract2.maximum === "number" && value > contract2.maximum) errors.push(`${path} must be at most ${contract2.maximum}`);
+      if (typeof value === "number" && typeof contract2.exclusiveMinimum === "number" && value <= contract2.exclusiveMinimum) errors.push(`${path} must be greater than ${contract2.exclusiveMinimum}`);
+      if (typeof value === "number" && typeof contract2.exclusiveMaximum === "number" && value >= contract2.exclusiveMaximum) errors.push(`${path} must be less than ${contract2.exclusiveMaximum}`);
+      if (Array.isArray(value)) {
+        if (typeof contract2.minItems === "number" && value.length < contract2.minItems) errors.push(`${path} must contain at least ${contract2.minItems} item(s)`);
+        if (typeof contract2.maxItems === "number" && value.length > contract2.maxItems) errors.push(`${path} must contain at most ${contract2.maxItems} item(s)`);
+        if (contract2.uniqueItems === true && jsonSchemaSubsetDuplicates(value)) errors.push(`${path} items must be unique`);
+        if (tuple) for (let index = 0; index < value.length; index++) {
+          const child = tuple[index] ?? additionalItems;
+          if (child) errors.push(...child(value[index], `${path}/${index}`));
+        }
+        else if (items) for (let index = 0; index < value.length; index++) errors.push(...items(value[index], `${path}/${index}`));
+        if (contains && !value.some((item, index) => contains(item, `${path}/${index}`).length === 0)) errors.push(`${path} must contain a matching item`);
+      }
+      const object2 = jsonSchemaSubsetObject(value);
+      if (object2) {
+        const keys2 = Object.keys(object2), size = keys2.length;
+        if (typeof contract2.minProperties === "number" && size < contract2.minProperties) errors.push(`${path} must contain at least ${contract2.minProperties} property(s)`);
+        if (typeof contract2.maxProperties === "number" && size > contract2.maxProperties) errors.push(`${path} must contain at most ${contract2.maxProperties} property(s)`);
+        for (const key2 of required) if (!Object.hasOwn(object2, key2)) errors.push(`${path}/${key2} is required`);
+        for (const [key2, dependency] of dependencies) if (Object.hasOwn(object2, key2)) {
+          if (typeof dependency === "function") errors.push(...dependency(value, path));
+          else for (const name2 of dependency) if (!Object.hasOwn(object2, name2)) errors.push(`${path}/${name2} is required by ${key2}`);
+        }
+        for (const [key2, child] of entries) if (Object.hasOwn(object2, key2)) errors.push(...child(object2[key2], `${path}/${key2}`));
+        for (const key2 of keys2) {
+          if (names) errors.push(...names(key2, `${path}/${key2} (name)`));
+          let matched = false;
+          for (const [pattern2, child] of patterns) if (pattern2.test(key2)) {
+            matched = true;
+            errors.push(...child(object2[key2], `${path}/${key2}`));
+          }
+          if (Object.hasOwn(properties, key2) || matched) continue;
+          if (contract2.additionalProperties === false) errors.push(`${path}/${key2} is not allowed`);
+          else if (additional) errors.push(...additional(object2[key2], `${path}/${key2}`));
+        }
+      }
+      return errors;
+    };
+    return check2;
+  };
+  const check = prepare(schema2, scope2);
+  return Object.freeze({ validate: (value) => check(value, "") });
+}
+const tagSchema = schema$5.$defs.PluginTags;
+compileJsonSchemaSubset(tagSchema);
 function panelTabKindId(kind2) {
   switch (kind2.kind) {
     case "workbenchCategory":
@@ -7435,19 +7744,20 @@ function uiNumberCrossedBound(value, min, max, limits) {
   return null;
 }
 const GUEST_HOST_ANSWER_CEILING_BYTES = 8388608;
+const DOCUMENT_ARCHIVE_COMMAND_CEILING_BYTES = 128 * 1024 * 1024 + 65536;
 const $defs$2 = { "PluginDescriptorTextPolicy": { "const": { "version": 1, "maximumBytes": 67108864, "maximumCodeUnits": 16777216 } } };
-var schema$2 = {
+var schema$3 = {
   $defs: $defs$2
 };
-const PLUGIN_DESCRIPTOR_TEXT_POLICY = Object.freeze(schema$2.$defs.PluginDescriptorTextPolicy.const);
-const definitions = { "DirectTileTemplateV1": { "maxLength": 4096, "pattern": "^https://(?=[^\\s]*\\{z\\})(?=[^\\s]*\\{x\\})(?=[^\\s]*\\{y\\})[^\\s]+$" }, "TileProxyTransportLimitsV1": { "default": { "tileBytes": 2097152, "templateBytes": 262144, "requestMs": 3e4, "templateTtlMs": 6048e5, "zoomCeiling": 30, "missTtlMs": 6e4, "errorTtlMs": 5e3, "negativeEntries": 4096, "retryAfterMs": 3e5, "upstreamConcurrency": 6, "upstreamQueue": 1024 } } };
-var schema$1 = {
-  definitions
+const PLUGIN_DESCRIPTOR_TEXT_POLICY = Object.freeze(schema$3.$defs.PluginDescriptorTextPolicy.const);
+const definitions$1 = { "DirectTileTemplateV1": { "maxLength": 4096, "pattern": "^https://(?=[^\\s]*\\{z\\})(?=[^\\s]*\\{x\\})(?=[^\\s]*\\{y\\})[^\\s]+$" }, "TileProxyTransportLimitsV1": { "default": { "tileBytes": 2097152, "templateBytes": 262144, "requestMs": 3e4, "templateTtlMs": 6048e5, "zoomCeiling": 30, "missTtlMs": 6e4, "errorTtlMs": 5e3, "negativeEntries": 4096, "retryAfterMs": 3e5, "upstreamConcurrency": 6, "upstreamQueue": 1024 } } };
+var schema$2 = {
+  definitions: definitions$1
 };
-const TILE_PROXY_TRANSPORT_LIMITS_V1 = Object.freeze({ ...schema$1.definitions.TileProxyTransportLimitsV1.default });
-const directTileTemplate = new RegExp(schema$1.definitions.DirectTileTemplateV1.pattern, "u");
+const TILE_PROXY_TRANSPORT_LIMITS_V1 = Object.freeze({ ...schema$2.definitions.TileProxyTransportLimitsV1.default });
+const directTileTemplate = new RegExp(schema$2.definitions.DirectTileTemplateV1.pattern, "u");
 function isDirectTileTemplateV1(value) {
-  return typeof value === "string" && value.length <= schema$1.definitions.DirectTileTemplateV1.maxLength && directTileTemplate.test(value);
+  return typeof value === "string" && value.length <= schema$2.definitions.DirectTileTemplateV1.maxLength && directTileTemplate.test(value);
 }
 function readPublishedPageOrigins() {
   let raw;
@@ -7565,6 +7875,7 @@ function runtimeBasePath(documentBaseUri, moduleUrl, production = false) {
 }
 let lastBaseUri, lastBasePath = "/";
 const RUNTIME_BASE_META = "semio-runtime-base";
+const RUNTIME_ASSET_ROUTES_META = "semio-runtime-assets";
 function readRuntimeBasePath() {
   const page = globalThis.document;
   const stated = page?.querySelector?.(`meta[name="${RUNTIME_BASE_META}"]`)?.getAttribute("content");
@@ -7632,19 +7943,36 @@ function installPublishedPageFetch() {
   const native = scope2.fetch.bind(scope2);
   const pageOrigin = scope2.location.origin;
   const directTiles = createDirectTileFetch(native);
+  const stated = scope2.document?.querySelector?.(`meta[name="${RUNTIME_ASSET_ROUTES_META}"]`)?.getAttribute("content");
+  let assetRoutes;
+  if (stated != null) {
+    try {
+      const value = JSON.parse(stated);
+      assetRoutes = Array.isArray(value) ? value.filter((route) => typeof route === "string" && route.startsWith("/") && !route.startsWith("//")) : [];
+    } catch {
+      assetRoutes = [];
+    }
+  }
   scope2.fetch = ((input, init) => {
     const request2 = typeof Request !== "undefined" && input instanceof Request ? input : void 0;
-    const method = init?.method ?? request2?.method ?? "GET";
-    const path = method === "GET" || method === "HEAD" ? samePagePath(request2?.url ?? String(input), pageOrigin) : void 0;
-    const tile = path === void 0 ? void 0 : directRouteTile(path, routes, readRuntimeBasePath());
+    const method = (init?.method ?? request2?.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD") return native(input, init);
+    const path = samePagePath(request2?.url ?? String(input), pageOrigin);
+    const base = readRuntimeBasePath();
+    const tile = path === void 0 ? void 0 : directRouteTile(path, routes, base);
     if (tile) return directTiles(tile, { method, signal: init?.signal ?? request2?.signal, cache: init?.cache ?? request2?.cache });
-    if (typeof Request !== "undefined" && input instanceof Request) {
-      if (input.method !== "GET" && input.method !== "HEAD") return native(input, init);
-      const next22 = relocatePublishedRequestUrl(input.url, pageOrigin, origins, readRuntimeBasePath(), routes);
-      return next22 === input.url ? native(input, init) : native(new Request(next22, input), init);
+    let pathname = assetRoutes && path ? path.split(/[?#]/u, 1)[0] : "";
+    if (pathname.includes("%")) try {
+      pathname = decodeURI(pathname);
+    } catch {
+    }
+    const assetBase = assetRoutes === void 0 || assetRoutes.some((route) => route.endsWith("/") ? pathname.startsWith(route) : pathname === route) ? base : "/";
+    if (request2) {
+      const next22 = relocatePublishedRequestUrl(request2.url, pageOrigin, origins, assetBase, routes);
+      return next22 === request2.url ? native(request2, init) : native(new Request(new URL(next22, request2.url), request2), init);
     }
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : "";
-    const next2 = raw ? relocatePublishedRequestUrl(raw, pageOrigin, origins, readRuntimeBasePath(), routes) : "";
+    const next2 = raw ? relocatePublishedRequestUrl(raw, pageOrigin, origins, assetBase, routes) : "";
     return native(next2 || input, init);
   });
 }
@@ -7660,6 +7988,8 @@ const RUNTIME_ASSET_CHANNELS = [
 RUNTIME_ASSET_CHANNELS.filter(({ optional: optional2 }) => !optional2).flatMap(({ id: id2, route, files }) => files.map((file) => ({ channel: id2, route, file })));
 ["🧰️framework/🔨️modules/🖼️assets/🔤️fonts", ...RUNTIME_ASSET_CHANNELS.map(({ directory }) => directory)];
 PLUGIN_DESCRIPTOR_TEXT_POLICY.maximumCodeUnits;
+JSON.stringify(["setContributions", { json: "", unit: 99999, unitCount: 99999 }]).length;
+new TextEncoder();
 const JOB_PLACEMENTS = Object.freeze(["inline", "isolated", "exclusive"]);
 function jobPlacementFromWireName(name2) {
   return typeof name2 === "string" && JOB_PLACEMENTS.includes(name2) ? name2 : void 0;
@@ -7703,7 +8033,7 @@ let beginRead;
 const MIN_STEP_BYTES = 256;
 const idle$1 = (kind2) => ({ kind: kind2, items: 0, bytes: 0 });
 const pending$1 = (bytes2) => ({ kind: "pending", items: 1, bytes: bytes2 });
-const admitted$i = (grant) => grant.maxItems >= 1 && grant.maxBytes >= MIN_STEP_BYTES;
+const admitted$j = (grant) => grant.maxItems >= 1 && grant.maxBytes >= MIN_STEP_BYTES;
 function idKey(id2) {
   if (!Number.isSafeInteger(id2) || id2 < 0) throw new RangeError("Numeric index IDs must be nonnegative safe integers");
   return { high: 0, low: id2 === 0 ? 0 : id2 };
@@ -7750,7 +8080,7 @@ class NumericIndexRetirement {
   }
   advance(grant) {
     if (!this.#head) return idle$1("complete");
-    if (!admitted$i(grant)) return idle$1("blocked");
+    if (!admitted$j(grant)) return idle$1("blocked");
     const cell = this.#head;
     this.#head = cell.next;
     cell.next = null;
@@ -8152,7 +8482,7 @@ class NumericIndexReader {
   advance(grant) {
     if (!this.#source) throw new Error("Numeric index reader is closed");
     if (this.#complete) return { kind: "complete", items: 0, bytes: 0 };
-    if (!admitted$i(grant)) return { kind: "blocked", items: 0, bytes: 0 };
+    if (!admitted$j(grant)) return { kind: "blocked", items: 0, bytes: 0 };
     if (this.key) {
       const node2 = this.#scan;
       if (!node2) {
@@ -8227,7 +8557,7 @@ class NumericIndexEdit {
   }
   advance(grant) {
     if (this.#phase === "closed") return idle$1("complete");
-    if (!admitted$i(grant)) return idle$1("blocked");
+    if (!admitted$j(grant)) return idle$1("blocked");
     const retirement2 = this.#retirement;
     if (!retirement2.terminalIsEmpty()) return retirement2.advance(grant);
     if (this.#phase === "ready") return idle$1("ready");
@@ -8421,7 +8751,7 @@ function closeRetainedUiGraphFrame(frontier2) {
   cell.value = null;
   return true;
 }
-function* retainedUiGraphValidation(nodes, root, limits, marks, keys, violations, frontier2) {
+function* retainedUiGraphValidation(nodes, root, limits, marks, keys2, violations, frontier2) {
   if (nodes.size > limits.maxNodes) {
     yield* violation({ type: "nodeQuota", count: nodes.size, max: limits.maxNodes }, frontier2, violations);
     return;
@@ -8470,11 +8800,11 @@ function* retainedUiGraphValidation(nodes, root, limits, marks, keys, violations
         yield* violation({ type: "orphanChild", parent: frame2.id, child: childId }, frontier2, violations);
         continue;
       }
-      if (yield* keys.insert(child.key)) yield* violation({ type: "duplicateSiblingKey", parent: frame2.id, key: child.key }, frontier2, violations);
+      if (yield* keys2.insert(child.key)) yield* violation({ type: "duplicateSiblingKey", parent: frame2.id, key: child.key }, frontier2, violations);
       frontier2.stack = { value: { kind: "enter", id: childId, depth: frame2.depth + 1, section: frame2.section || section, parent: record2 }, next: frontier2.stack };
       yield 64;
     }
-    yield* keys.clear();
+    yield* keys2.clear();
   }
   const entries = nodes.entries();
   for (; ; ) {
@@ -8818,7 +9148,7 @@ const CANONICAL_BOOTSTRAP_FOLDER_MIRROR_PATH = `${FOLDER_ENDPOINT_PATH}/canonica
 const SANITY_POLL_MIN_MS = 24e3;
 const SANITY_POLL_MAX_MS = 36e3;
 const FOLDER_FETCH_TIMEOUT_MS = 15e3;
-const PENDING_MUTATIONS_QUEUE_LIMIT = 2e3;
+const PENDING_MUTATIONS_QUEUE_LIMIT = 32768;
 const ARTIFACT_BOOTSTRAP_DEADLINE_MS = 15e3;
 const ARTIFACT_BOOTSTRAP_DIAGNOSTIC_MAX_BYTES = 4096;
 const EXECUTION_TARGET_DIAGNOSTIC_MAX_BYTES = 1024;
@@ -8838,9 +9168,9 @@ const EXECUTION_TARGET_MANIFEST_MAX_BYTES = 8 * 1024;
 const documentExecutionTargetLeaseMintToken = /* @__PURE__ */ Symbol("semio.os.document-execution-target-lease.mint/v1");
 const documentExecutionTargetLeaseBrand = /* @__PURE__ */ Symbol("semio.os.document-execution-target-lease/v1");
 const COLD_PAIR_MAXIMUM_PAGES = 256, COLD_PAIR_FAULT_MAXIMUM_BYTES = 4 * 1024;
-function exactRecord$1(value, keys, code) {
+function exactRecord$1(value, keys2, code) {
   if (value === null || typeof value != "object" || Array.isArray(value)) throw new Error(code);
-  const record2 = value, actual = Object.keys(record2).sort(), expected = [...keys].sort();
+  const record2 = value, actual = Object.keys(record2).sort(), expected = [...keys2].sort();
   if (actual.length !== expected.length || actual.some((key2, index) => key2 !== expected[index])) throw new Error(code);
   return record2;
 }
@@ -8947,10 +9277,10 @@ const COMMAND_INGRESS_KINDS = Object.freeze(["idle", "page-accepted", "backpress
 const BROWSER_ACTOR_CHILD_SCHEMA = "semio.os.browser-actor-child/v1";
 const BROWSER_ACTOR_CHILD_REJECTION_LIMITS = Object.freeze({ pathBytes: 128, classBytes: 64, messageBytes: 512, frameBytes: 256, frames: 4 });
 const BROWSER_ACTOR_CHILD_REJECTION_PHASES = Object.freeze(["load", "invoke"]);
-function childRecord(value, keys) {
+function childRecord(value, keys2) {
   if (!value || typeof value !== "object" || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return false;
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  return Reflect.ownKeys(value).length === keys.length && keys.every((key2) => Object.hasOwn(descriptors, key2) && Object.hasOwn(descriptors[key2], "value"));
+  return Reflect.ownKeys(value).length === keys2.length && keys2.every((key2) => Object.hasOwn(descriptors, key2) && Object.hasOwn(descriptors[key2], "value"));
 }
 const WIT_NUMERIC_LIST_TYPES = [Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, BigUint64Array, BigInt64Array, Float32Array, Float64Array];
 function isWitNumericList(value) {
@@ -8992,9 +9322,9 @@ function measureChildValue(value, limit) {
       return;
     }
     const descriptors = Object.getOwnPropertyDescriptors(item);
-    const keys = Reflect.ownKeys(item);
+    const keys2 = Reflect.ownKeys(item);
     if (Array.isArray(item)) {
-      if (keys.length !== item.length + 1 || item.length > 4096) throw new Error("browser actor child: dense array required");
+      if (keys2.length !== item.length + 1 || item.length > 4096) throw new Error("browser actor child: dense array required");
       for (let index = 0; index < item.length; index++) {
         const descriptor = descriptors[String(index)];
         if (!descriptor || !Object.hasOwn(descriptor, "value")) throw new Error("browser actor child: own array data required");
@@ -9002,8 +9332,8 @@ function measureChildValue(value, limit) {
       }
       return;
     }
-    if (![Object.prototype, null].includes(Object.getPrototypeOf(item)) || keys.length > 4096) throw new Error("browser actor child: record required");
-    for (const key2 of keys) {
+    if (![Object.prototype, null].includes(Object.getPrototypeOf(item)) || keys2.length > 4096) throw new Error("browser actor child: record required");
+    for (const key2 of keys2) {
       if (typeof key2 !== "string" || !Object.hasOwn(descriptors[key2], "value")) throw new Error("browser actor child: own record data required");
       visit(key2, depth + 1);
       visit(descriptors[key2].value, depth + 1);
@@ -9193,8 +9523,8 @@ function browserActorUiIntentV1(request2) {
   if (request2.payload.kind !== "ui-intent") throw new Error("document browser actor: invalid intent payload");
   const bytes2 = Uint8Array.from(request2.payload.bytes), decoded = decodePackValue(bytes2), encoder2 = new TextEncoder();
   if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded)) throw new Error("document browser actor: invalid intent record");
-  const value = decoded, keys = ["action", "args", "input", "node", "nodeKey", "revision", "seq", "surface", "trigger"];
-  if (Object.keys(value).sort().join(",") !== keys.sort().join(",")) throw new Error("document browser actor: invalid intent fields");
+  const value = decoded, keys2 = ["action", "args", "input", "node", "nodeKey", "revision", "seq", "surface", "trigger"];
+  if (Object.keys(value).sort().join(",") !== keys2.sort().join(",")) throw new Error("document browser actor: invalid intent fields");
   const action = value.action;
   if (action === null || typeof action !== "object" || Array.isArray(action)) throw new Error("document browser actor: invalid intent action");
   const actionRecord = action;
@@ -9769,13 +10099,13 @@ class ReaderCore {
       this.done = true;
       this.handlers.end?.(frame2.reason, frame2.detail);
     } else if (frame2.kind === "data") {
-      let settled = void 0;
+      let settled2 = void 0;
       try {
-        settled = this.handlers.data?.(frame2.data);
+        settled2 = this.handlers.data?.(frame2.data);
       } catch (error2) {
         console.error("[stream-mux] a data handler threw", error2);
       }
-      if (settled instanceof Promise) settled.then(() => this.consume(), (error2) => {
+      if (settled2 instanceof Promise) settled2.then(() => this.consume(), (error2) => {
         console.error("[stream-mux] a data handler rejected", error2);
         this.consume();
       });
@@ -9897,7 +10227,7 @@ class BrowserActorChild {
       this.port.start();
       this.worker = new Worker(new URL(
         /* @vite-ignore */
-        "/%F0%9F%A7%B6%EF%B8%8Fbundles/%F0%9F%A7%92%EF%B8%8Fbrowser-actor-AjP-FYpI.js",
+        "/assets/entry-AjP-FYpI.js",
         import.meta.url
       ), { type: "module" });
       this.worker.onerror = (event2) => {
@@ -10021,7 +10351,7 @@ class BrowserActorChild {
   }
   receive(value) {
     if (this.phase === "closed" || !childBindingMatches(value, this.binding)) return;
-    const exact2 = (...keys) => childRecord(value, ["schema", "nonce", "generation", "kind", ...keys]);
+    const exact2 = (...keys2) => childRecord(value, ["schema", "nonce", "generation", "kind", ...keys2]);
     if (value.kind === "ready" && exact2() && this.phase === "booting") {
       this.phase = "ready";
       clearTimeout(this.timer);
@@ -10426,6 +10756,11 @@ async function retireFolderCanonicalBootstrapMirror(owner2) {
     return false;
   }
 }
+function equalByteArrays(left, right) {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false;
+  return true;
+}
 function* editsOf(rows) {
   let edit2 = [];
   for (const row of rows) {
@@ -10454,13 +10789,16 @@ function nextHubBatch(rows, limits) {
 }
 function setStatus(state2, patch) {
   const merged = { ...state2.status, ...patch };
-  const folder = folderBinding(state2.config) !== null;
-  const settled = state2.pendingMutations.length === 0 && merged.writeFailure === void 0;
-  state2.status = folder ? { ...merged, persisted: settled && state2.folderArchive !== null } : hubBinding(state2.config) !== null ? { ...merged, persisted: settled && state2.frontier !== null } : merged;
+  const folder = archiveBinding(state2.config) !== null;
+  const settled2 = state2.pendingMutations.length === 0 && merged.writeFailure === void 0;
+  state2.status = folder ? { ...merged, persisted: settled2 && state2.folderArchive !== null } : hubBinding(state2.config) !== null ? { ...merged, persisted: settled2 && state2.frontier !== null } : merged;
   emitEvent(state2, { kind: "status", ...state2.status });
 }
 function setRemote(state2, remote) {
   setStatus(state2, { remote });
+}
+function archiveBinding(config) {
+  return config.bindings.find((entry) => entry.kind === "folder" || entry.kind === "browser") ?? null;
 }
 function folderBinding(config) {
   const binding = config.bindings.find((entry) => entry.kind === "folder");
@@ -11031,21 +11369,21 @@ function browserBlobStore({ factory, storage, budget = BLOB_CACHE_BUDGET_BYTES, 
   });
   async function transact(stores, mode, durability, body) {
     const transaction = (await open()).transaction(stores, mode, { durability });
-    const settled = new Promise((resolve, reject2) => {
+    const settled2 = new Promise((resolve, reject2) => {
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject2(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
     });
-    settled.catch(() => void 0);
+    settled2.catch(() => void 0);
     try {
       const value = await body(transaction);
-      await settled;
+      await settled2;
       return value;
     } catch (error2) {
       try {
         transaction.abort();
       } catch {
       }
-      await settled.catch(() => void 0);
+      await settled2.catch(() => void 0);
       throw error2;
     }
   }
@@ -11207,7 +11545,7 @@ function browserBlobStore({ factory, storage, budget = BLOB_CACHE_BUDGET_BYTES, 
         return [...hashes];
       });
       const deleted = [];
-      let marked = 0, deletedBytes = 0;
+      let marked2 = 0, deletedBytes = 0;
       for (let at2 = 0; at2 < pinnedHashes.length; at2 += COLLECT_SLICE) {
         signal?.throwIfAborted();
         await withRoom(
@@ -11221,7 +11559,7 @@ function browserBlobStore({ factory, storage, budget = BLOB_CACHE_BUDGET_BYTES, 
                 if (record2.unreferencedAt !== void 0) await request$2(pinned.put(unmarked(record2)));
               } else if (record2.unreferencedAt === void 0) {
                 await request$2(pinned.put({ ...record2, unreferencedAt: now() }));
-                marked++;
+                marked2++;
               } else if (now() - record2.unreferencedAt >= graceMs) {
                 await request$2(pinned.delete(hash2));
                 deleted.push(hash2);
@@ -11232,7 +11570,7 @@ function browserBlobStore({ factory, storage, budget = BLOB_CACHE_BUDGET_BYTES, 
         );
         await slice();
       }
-      return { marked, deleted, deletedBytes };
+      return { marked: marked2, deleted, deletedBytes };
     },
     holders() {
       return transact([PINNED_BLOB_STORE], "readonly", "default", async (transaction) => {
@@ -11502,8 +11840,8 @@ class BlobFetch {
 const BLOB_MISSING_RETRIES = 3;
 const BLOB_MEDIA_TYPE = "application/octet-stream";
 const transfers = /* @__PURE__ */ new WeakMap();
-let shared$2;
-const store$1 = () => shared$2 ??= browserBlobStore({ factory: globalThis.indexedDB });
+let shared$3;
+const store$1 = () => shared$3 ??= browserBlobStore({ factory: globalThis.indexedDB });
 const load = async (hash2) => (await store$1().get(hash2))?.bytes;
 const listeners = /* @__PURE__ */ new Set();
 function onBlobFetched(listener) {
@@ -11728,1928 +12066,6 @@ function restorePayloads(envelope, blobs) {
   }
   return next2;
 }
-function finishCatchupIfReady(state2) {
-  if (!state2.requiredTailFrontier || !state2.frontier || !equalFrontiers(state2.frontier, state2.requiredTailFrontier)) return;
-  state2.requiredTailFrontier = null;
-  if (state2.pendingResumeToken !== null) state2.resumeToken = state2.pendingResumeToken;
-  state2.pendingResumeToken = null;
-  setRemote(state2, { kind: "live", peerCount: 0 });
-  flushMutationsToHubIfReady(state2);
-}
-const incoming$1 = /* @__PURE__ */ new WeakMap();
-function assertCurrent(state2, socket) {
-  if (state2.closed || artifacts.get(state2.runtimeKey) !== state2 || socket !== void 0 && state2.socket !== socket) {
-    throw new Error("atomic Hub group: retired document binding");
-  }
-}
-function outgoingSlot(state2) {
-  let slot = outgoing$1.get(state2);
-  if (!slot) {
-    slot = { assembly: null, queue: [], heldBytes: 0, heldMessages: 0, flight: null, retry: null, refused: false };
-    outgoing$1.set(state2, slot);
-  }
-  return slot;
-}
-async function relayAtomicHubPart(state2, item) {
-  assertCurrent(state2);
-  const actor = state2.actor;
-  if (!state2.hubActorReady || !actor || state2.executionTargetLease?.fields().grant.write !== true) throw new Error("atomic Hub group: write authority");
-  const scope2 = { documentId: state2.config.documentId, actor, generation: state2.openClientInstanceId };
-  const slot = outgoingSlot(state2);
-  slot.assembly ??= new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch);
-  if (state2.pendingDocumentBackboneMessages + 1 > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumMessages || state2.pendingDocumentBackboneBytes + item.message.length > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumBytes) {
-    throw new Error("atomic Hub group: outbox capacity");
-  }
-  slot.heldBytes += item.message.length;
-  slot.heldMessages += 1;
-  state2.pendingDocumentBackboneBytes += item.message.length;
-  state2.pendingDocumentBackboneMessages += 1;
-  const sealed = await slot.assembly.admit(scope2, item.part);
-  assertCurrent(state2);
-  if (!sealed) return [];
-  if (state2.pendingMutations.length + sealed.envelopes.length > PENDING_MUTATIONS_QUEUE_LIMIT) throw new Error("atomic Hub group: mutation queue capacity");
-  const edit2 = admitAtomicEdit(state2, sealed.editId, sealed.envelopes, sealed.parts, slot.heldBytes, slot.heldMessages);
-  slot.heldBytes = 0;
-  slot.heldMessages = 0;
-  slot.queue.push(edit2);
-  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-  flushMutationsToHubIfReady(state2);
-  return edit2.rows;
-}
-function restoreAtomicHubEdit(state2, edit2) {
-  const slot = outgoingSlot(state2);
-  if (slot.queue.some((held) => held.editId === edit2.editId)) return false;
-  slot.queue.push(edit2);
-  return true;
-}
-function atomicHubBackbone(state2) {
-  return outgoing$1.get(state2)?.queue.flatMap(atomicEditBackbone) ?? [];
-}
-function discardAtomicHubEdits(state2) {
-  const slot = outgoing$1.get(state2);
-  if (!slot) return;
-  if (slot.retry !== null) clearTimeout(slot.retry);
-  slot.retry = null;
-  slot.flight = null;
-  slot.queue.length = 0;
-}
-function retireAtomicHubSocket(state2, socket, reason = "") {
-  incoming$1.get(socket)?.assembly.retire();
-  incoming$1.delete(socket);
-  const slot = outgoing$1.get(state2);
-  if (slot?.flight?.socket !== socket) return;
-  slot.flight = null;
-  if (!reason.startsWith("invalid-atomic-document")) return;
-  slot.refused = true;
-  setStatus(state2, { writeFailure: { code: "hub-rejected" } });
-}
-function retireAtomicHubDocument(state2) {
-  if (state2.socket) retireAtomicHubSocket(state2, state2.socket);
-  const slot = outgoing$1.get(state2);
-  if (!slot) return;
-  slot.assembly?.retire();
-  if (slot.retry !== null) clearTimeout(slot.retry);
-  outgoing$1.delete(state2);
-  state2.pendingDocumentBackboneBytes -= slot.heldBytes;
-  state2.pendingDocumentBackboneMessages -= slot.heldMessages;
-}
-function atomicHubAckDispositionV1(stages) {
-  const applied = stages.filter((stage2) => typeof stage2 !== "string" && "Applied" in stage2);
-  if (applied.length !== 1) return "pending";
-  const stage = applied[0];
-  if (!stage || typeof stage === "string" || !("Applied" in stage)) return "pending";
-  return stage.Applied.outcome === "Accepted" ? stages.includes("Persisted") ? "accepted" : "pending" : "rejected";
-}
-function acknowledgeAtomicHubGroup(state2, id2, stages) {
-  const slot = outgoing$1.get(state2);
-  if (!slot || slot.flight?.id !== id2 || slot.flight.socket !== state2.socket) return false;
-  if (atomicHubAckDispositionV1(stages) === "pending") return true;
-  const applied = stages.find((stage) => typeof stage !== "string" && "Applied" in stage);
-  if (applied === void 0 || typeof applied === "string" || !("Applied" in applied)) return true;
-  const report = applied.Applied.outcome;
-  const rejected = typeof report === "object" && "Rejected" in report ? report.Rejected : null;
-  slot.flight = null;
-  const lacksBlobs = rejected !== null && refusedForMissingBlobs(rejected.messages);
-  if (lacksBlobs) forgetHeldImages(state2, slot.queue[0].rows);
-  if (rejected && (lacksBlobs || hubTransientApplyRefusalV1(rejected.messages))) {
-    slot.retry = setTimeout(() => {
-      slot.retry = null;
-      flushMutationsToHubIfReady(state2);
-    }, 500);
-    return true;
-  }
-  const settled = new Set(slot.queue.shift().rows);
-  releaseDocumentBackboneOwnership(state2, [...settled]);
-  state2.pendingMutations = state2.pendingMutations.filter((row) => !settled.has(row));
-  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-  if (report !== "Accepted") {
-    if (rejected) emitEvent(state2, { kind: "commandOutcome", batchId: id2, outcome: hubCommandRejectionV1(rejected) });
-    requestDocumentActorRecoveryV1(state2, "inbound-frame");
-  } else {
-    emitEvent(state2, { kind: "commandOutcome", batchId: id2, outcome: { kind: "accepted" } });
-  }
-  return true;
-}
-async function deliverAtomicHubPacket(state2, socket, bytes2) {
-  const packet = decodeServerAtomicDocumentPart(bytes2);
-  if (!packet) return false;
-  assertCurrent(state2, socket);
-  if (state2.artifactBootstrap || state2.artifactRebootstrapRequired) throw new Error("atomic Hub group: bootstrap frontier");
-  const scope2 = { documentId: state2.config.documentId, actor: state2.pendingSocketActorId ?? state2.actor, generation: state2.openClientInstanceId };
-  let slot = incoming$1.get(socket);
-  try {
-    if (!slot) {
-      slot = { assembly: new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch, true), frontier: null, nextOrdinal: 0 };
-      incoming$1.set(socket, slot);
-    }
-    if (atomicBackbonePart(packet.part)?.ordinal !== slot.nextOrdinal++) throw new Error("atomic Hub group: physical order");
-    if (packet.frontier.length !== 0) {
-      const { lane, frame: frame2 } = decodeServerFrame(packet.frontier);
-      if (lane !== "command" || typeof frame2 !== "object" || !("Ack" in frame2) || frame2.Ack.batch_id !== 0 || frame2.Ack.stages.length !== 0 || frame2.Ack.frontier.document_id !== scope2.documentId) {
-        throw new Error("atomic Hub group: frontier binding");
-      }
-      slot.frontier = frame2.Ack.frontier;
-    }
-    const sealed = await slot.assembly.admit(scope2, packet.part);
-    assertCurrent(state2, socket);
-    if (sealed === void 0) return true;
-    const frontier2 = slot.frontier;
-    if (frontier2?.head_edit_id !== sealed.editId) throw new Error("atomic Hub group: edit frontier");
-    incoming$1.delete(socket);
-    const committed = takeCommittedAtomicHubRows(state2, new Set(sealed.envelopes.map((row) => row.mutation_id)));
-    if (committed.length > 0) {
-      releaseDocumentBackboneOwnership(state2, committed);
-      state2.pendingMutations = state2.pendingMutations.filter((row) => !committed.includes(row));
-      setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-    }
-    const reservation = state2.browserActorReservation;
-    for (const envelopes of sealed.parts) {
-      assertCurrent(state2, socket);
-      const message = encodeBackboneMessage({ kind: "mutations", envelopes });
-      if (reservation) await reservation.receiveBackbone(message);
-      else if (documentAwaitsBrowserActor(state2)) retainBackboneBeforeBrowserActor(state2, message);
-      else emitEvent(state2, { kind: "documentBackbone", message });
-    }
-    assertCurrent(state2, socket);
-    if (state2.frontier === null || frontier2.last_commit_seq >= state2.frontier.last_commit_seq) state2.frontier = frontier2;
-    finishCatchupIfReady(state2);
-    return true;
-  } catch (error2) {
-    retireAtomicHubSocket(state2, socket);
-    closeHubSocketV1(socket, "actorMismatch");
-    throw error2;
-  }
-}
-function parseArtifactHashHex(value) {
-  if (!/^[0-9a-f]{64}$/.test(value) || /^0{64}$/.test(value)) return void 0;
-  return Array.from({ length: 32 }, (_, index) => Number.parseInt(value.slice(index * 2, index * 2 + 2), 16));
-}
-const CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1 = "application/vnd.semio.canonical-checkpoint-pair.v1";
-const CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES = 16 * 1024;
-const CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES = 4 * 1024;
-const CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS = 16384;
-const CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES = 64 * 1024 * 1024;
-const CANONICAL_CHECKPOINT_PAIR_FORMAT_VERSION = 1;
-const CANONICAL_CHECKPOINT_PAIR_HEADER = 1;
-const CANONICAL_CHECKPOINT_PAIR_DATA = 2;
-const CANONICAL_CHECKPOINT_PAIR_TERMINAL = 3;
-const CANONICAL_CHECKPOINT_PAIR_PART_PACK = 1;
-const CANONICAL_CHECKPOINT_PAIR_PART_SPR = 2;
-const CANONICAL_CHECKPOINT_PAIR_TERMINAL_COMPLETE = 0;
-class CanonicalPairCursor {
-  bytes;
-  offset;
-  constructor(bytes2, offset = 0) {
-    this.bytes = bytes2;
-    this.offset = offset;
-  }
-  get exhausted() {
-    return this.offset === this.bytes.length;
-  }
-  take(length2) {
-    const end = this.offset + length2;
-    if (!Number.isSafeInteger(end) || end > this.bytes.length) throw new Error("canonical-checkpoint-pair.truncated");
-    const value = this.bytes.subarray(this.offset, end);
-    this.offset = end;
-    return value;
-  }
-  byte() {
-    return this.take(1)[0];
-  }
-  u32() {
-    const slice2 = this.take(4);
-    return (slice2[0] << 24 >>> 0) + (slice2[1] << 16) + (slice2[2] << 8) + slice2[3];
-  }
-  u64() {
-    const slice2 = this.take(8);
-    let value = 0n;
-    for (const byte of slice2) value = value << 8n | BigInt(byte);
-    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("canonical-checkpoint-pair.capacity");
-    return Number(value);
-  }
-  hash() {
-    return Array.from(this.take(32));
-  }
-  /** #️⃣ A hash the hub refuses to publish as all-zero: an unset digest must never read as a match. */
-  digest() {
-    const hash2 = this.hash();
-    if (hash2.every((byte) => byte === 0)) throw new Error("canonical-checkpoint-pair.zero-digest");
-    return hash2;
-  }
-  text(maximum) {
-    const length2 = this.u32();
-    if (length2 > maximum) throw new Error("canonical-checkpoint-pair.oversized-text");
-    return new TextDecoder("utf-8", { fatal: true }).decode(this.take(length2));
-  }
-  frame(maximum) {
-    const length2 = this.u32();
-    if (length2 === 0 || length2 > maximum) throw new Error("canonical-checkpoint-pair.frame-length");
-    return new CanonicalPairCursor(this.take(length2));
-  }
-}
-function canonicalCheckpointPairRecordCountV1(packLength, sprLength) {
-  return Math.ceil(packLength / CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES) + Math.ceil(sprLength / CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES);
-}
-function decodeCanonicalCheckpointPairV1(input) {
-  const maximumWire = CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES + CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES + CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS * 22 + 6;
-  if (input.length > maximumWire) throw new Error("canonical-checkpoint-pair.oversized");
-  const stream = new CanonicalPairCursor(input);
-  const header = stream.frame(CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES);
-  if (header.byte() !== CANONICAL_CHECKPOINT_PAIR_HEADER || header.u32() !== CANONICAL_CHECKPOINT_PAIR_FORMAT_VERSION) throw new Error("canonical-checkpoint-pair.header");
-  const scope2 = { spaceId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES), documentId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES) };
-  const descriptorDigestV1 = header.digest();
-  const activeCheckpointId = header.digest();
-  const baselineFrontier = {
-    documentId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES),
-    headEditOrdinal: header.u64(),
-    headEditId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES),
-    lastCommitSeq: header.u64(),
-    chainHash: header.hash()
-  };
-  const pack = { sha256: header.digest(), byteLength: header.u64() };
-  const spr = { sha256: header.digest(), byteLength: header.u64() };
-  const aggregateSha256 = header.digest();
-  if (!header.exhausted) throw new Error("canonical-checkpoint-pair.header-trailing-bytes");
-  if (!artifactFrontierIsGenesisForV1(scope2, baselineFrontier) && !artifactFrontierIsEditedForV1(scope2, baselineFrontier)) throw new Error("canonical-checkpoint-pair.baseline-frontier");
-  if (pack.byteLength + spr.byteLength > CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES || pack.byteLength === 0 || spr.byteLength === 0) throw new Error("canonical-checkpoint-pair.pair-length");
-  const records2 = canonicalCheckpointPairRecordCountV1(pack.byteLength, spr.byteLength);
-  if (records2 > CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS) throw new Error("canonical-checkpoint-pair.record-count");
-  const packBytes = new Uint8Array(pack.byteLength);
-  const sprBytes = new Uint8Array(spr.byteLength);
-  let packFilled = 0;
-  let sprFilled = 0;
-  for (let ordinal = 0; ordinal < records2; ordinal += 1) {
-    const record2 = stream.frame(CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES + 18);
-    if (record2.byte() !== CANONICAL_CHECKPOINT_PAIR_DATA) throw new Error("canonical-checkpoint-pair.record-tag");
-    const part = record2.byte();
-    if (record2.u32() !== ordinal) throw new Error("canonical-checkpoint-pair.record-ordinal");
-    const offset = record2.u64();
-    const length2 = record2.u32();
-    if (length2 === 0 || length2 > CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES) throw new Error("canonical-checkpoint-pair.record-length");
-    const bytes2 = record2.take(length2);
-    if (!record2.exhausted) throw new Error("canonical-checkpoint-pair.record-trailing-bytes");
-    if (part === CANONICAL_CHECKPOINT_PAIR_PART_PACK && packFilled < pack.byteLength) {
-      if (offset !== packFilled || packFilled + length2 > pack.byteLength) throw new Error("canonical-checkpoint-pair.record-offset");
-      packBytes.set(bytes2, packFilled);
-      packFilled += length2;
-    } else if (part === CANONICAL_CHECKPOINT_PAIR_PART_SPR && packFilled === pack.byteLength) {
-      if (offset !== sprFilled || sprFilled + length2 > spr.byteLength) throw new Error("canonical-checkpoint-pair.record-offset");
-      sprBytes.set(bytes2, sprFilled);
-      sprFilled += length2;
-    } else throw new Error("canonical-checkpoint-pair.record-part");
-  }
-  const terminal = stream.frame(2);
-  if (terminal.byte() !== CANONICAL_CHECKPOINT_PAIR_TERMINAL || terminal.byte() !== CANONICAL_CHECKPOINT_PAIR_TERMINAL_COMPLETE) throw new Error("canonical-checkpoint-pair.terminal");
-  if (!stream.exhausted || packFilled !== pack.byteLength || sprFilled !== spr.byteLength) throw new Error("canonical-checkpoint-pair.incomplete");
-  return { scope: scope2, descriptorDigestV1, activeCheckpointId, baselineFrontier, pack, spr, aggregateSha256, packBytes, sprBytes };
-}
-function admitCheckpointSelectionV1(expected) {
-  const checkpointId = parseArtifactHashHex(expected.checkpointId);
-  if (!checkpointId) throw new Error("canonical-checkpoint-pair.checkpoint");
-  const descriptorDigestV1 = parseArtifactHashHex(expected.descriptorDigestV1);
-  if (!descriptorDigestV1) throw new Error("canonical-checkpoint-pair.descriptor");
-  const aggregateSha256 = parseArtifactHashHex(expected.aggregateSha256);
-  if (!aggregateSha256) throw new Error("canonical-checkpoint-pair.aggregate");
-  return { checkpointId, descriptorDigestV1, baselineFrontier: expected.baselineFrontier, aggregateSha256 };
-}
-const BROWSER_DATA_DIR = "/@browser";
-const BROWSER_DOCUMENT_FORMAT = 1;
-const BROWSER_DOCUMENT_CHANNEL = "semio-browser-documents";
-function isBrowserFolderPathV1(path) {
-  return path === BROWSER_DATA_DIR || path.startsWith(`${BROWSER_DATA_DIR}/`);
-}
-function browserDocumentKeyV1(path, documentId) {
-  return `${path}
-${documentId}`;
-}
-function browserBlobHolderV1(key2) {
-  return `browser-document:${key2}`;
-}
-function browserDocumentListV1(heads, events, path) {
-  const names = /* @__PURE__ */ new Map();
-  for (const event2 of events) if (event2.kind === "renamed") names.set(event2.key, event2.name);
-  else names.delete(event2.key);
-  return heads.filter((head) => head.path === path).map((head) => ({ ...head, name: names.get(head.key) ?? null })).sort((left, right) => right.savedAtMs - left.savedAtMs || left.key.localeCompare(right.key));
-}
-const errorName = (error2) => error2?.name ?? "";
-const refusal = (error2) => new Response(null, { status: errorName(error2) === "QuotaExceededError" ? 507 : errorName(error2) === "VersionError" ? 409 : 500 });
-function browserFolderV1({ records: records2, locks, channel, now, forget }) {
-  const held = /* @__PURE__ */ new Map(), claiming = /* @__PURE__ */ new Map(), clients = /* @__PURE__ */ new Map(), watchers = /* @__PURE__ */ new Map();
-  const announce = (key2, client, writer) => {
-    let known = clients.get(key2);
-    if (!known) clients.set(key2, known = /* @__PURE__ */ new Map());
-    if (known.get(client) === writer) return;
-    known.set(client, writer);
-    channel.post({ kind: "writer", key: key2, client, writer });
-  };
-  const waiting = /* @__PURE__ */ new Map();
-  const queue2 = (key2) => {
-    if (!locks || waiting.has(key2)) return;
-    const abort = new AbortController();
-    waiting.set(key2, abort);
-    void locks.request(
-      `${BROWSER_DOCUMENT_CHANNEL}:${key2}`,
-      { signal: abort.signal },
-      () => new Promise((release2) => {
-        waiting.delete(key2);
-        held.set(key2, release2);
-        for (const client of clients.get(key2)?.keys() ?? []) announce(key2, client, true);
-        for (const listener of watchers.get(key2) ?? []) listener();
-      })
-    ).catch(() => {
-    });
-  };
-  const lock = (key2) => {
-    if (held.has(key2) || !locks) return Promise.resolve(true);
-    let pending2 = claiming.get(key2);
-    if (pending2) return pending2;
-    pending2 = new Promise((resolve) => {
-      void locks.request(`${BROWSER_DOCUMENT_CHANNEL}:${key2}`, { ifAvailable: true }, (granted2) => {
-        if (!granted2) return resolve(false);
-        return new Promise((release2) => {
-          held.set(key2, release2);
-          resolve(true);
-        });
-      }).catch(() => resolve(false));
-    }).finally(() => claiming.delete(key2));
-    claiming.set(key2, pending2);
-    return pending2;
-  };
-  const claim = async (key2, client) => {
-    const writer = await lock(key2);
-    announce(key2, client, writer);
-    if (!writer) queue2(key2);
-    return writer;
-  };
-  const unlock = (key2) => {
-    held.get(key2)?.();
-    held.delete(key2);
-    channel.post({ kind: "changed", key: key2 });
-  };
-  channel.listen((message) => {
-    if (message.kind === "changed") for (const listener of watchers.get(message.key) ?? []) listener();
-    if (message.kind === "ask") {
-      for (const [key2, known] of clients) for (const [client, writer] of known) if (writer !== void 0) channel.post({ kind: "writer", key: key2, client, writer });
-    }
-  });
-  return {
-    claim,
-    /** 👂️ Every change and writer notice of the other contexts, the writers already known asked for again. */
-    observe(listener) {
-      const stop = channel.listen(listener);
-      channel.post({ kind: "ask" });
-      return stop;
-    },
-    async request(url, init, client) {
-      const parsed = new URL(url, "http://browser.invalid");
-      const path = (parsed.searchParams.get("uri") ?? "").replace(/^folder:\/\//u, ""), documentId = parsed.searchParams.get("documentId") ?? "";
-      if (!isBrowserFolderPathV1(path) || documentId === "") return new Response(null, { status: 400 });
-      const key2 = browserDocumentKeyV1(path, documentId), shared2 = path === `${BROWSER_DATA_DIR}/os`;
-      try {
-        const writer = shared2 || await claim(key2, client);
-        const head = await records2.head(key2);
-        if (head && head.format > BROWSER_DOCUMENT_FORMAT) return new Response(null, { status: 409 });
-        if (init?.method === "PUT") {
-          if (!writer) return new Response(null, { status: 423 });
-          const archive2 = new Uint8Array(init.body).slice();
-          await records2.commit({ key: key2, path, documentId, format: BROWSER_DOCUMENT_FORMAT, bytes: archive2.byteLength, savedAtMs: now() }, archive2);
-          channel.post({ kind: "changed", key: key2 });
-          return new Response(null, { status: 200 });
-        }
-        if (!head) return new Response(null, { status: 204 });
-        const archive = await records2.archive(key2);
-        return archive ? new Response(archive.slice(), { status: 200 }) : new Response(null, { status: 500 });
-      } catch (error2) {
-        console.error("[browser-folder] request failed", key2, error2);
-        return refusal(error2);
-      }
-    },
-    /** 🚪️ This context closed the document and hands the writing on. */
-    release(key2) {
-      clients.delete(key2);
-      waiting.get(key2)?.abort();
-      waiting.delete(key2);
-      if (held.has(key2)) unlock(key2);
-    },
-    watch(key2, listener) {
-      let set = watchers.get(key2);
-      if (!set) watchers.set(key2, set = /* @__PURE__ */ new Set());
-      set.add(listener);
-      return () => void set.delete(listener);
-    },
-    async list(path) {
-      return browserDocumentListV1(await records2.heads(), await records2.events(), path);
-    },
-    read(key2) {
-      return records2.archive(key2);
-    },
-    async rename(key2, name2) {
-      await records2.append({ kind: "renamed", key: key2, name: name2, atMs: now() });
-      channel.post({ kind: "changed", key: key2 });
-    },
-    /** 🗑️ Removes a document no other tab is writing; `false` when one is. */
-    async remove(key2) {
-      const mine = held.has(key2);
-      if (!await lock(key2)) return false;
-      try {
-        await records2.remove({ kind: "removed", key: key2, atMs: now() });
-        await forget?.(key2);
-      } finally {
-        if (!mine) unlock(key2);
-      }
-      return true;
-    }
-  };
-}
-const BLOB_ROUTE = "/semio-blob";
-const images = /* @__PURE__ */ new WeakMap();
-const store = browserBlobStore({ factory: globalThis.indexedDB });
-const PORTS = { load: async (hash2) => (await store.get(hash2))?.bytes, request: (input, init) => fetch(input, init) };
-function folderImagePorts(path, documentId) {
-  if (!isBrowserFolderPathV1(path)) return PORTS;
-  const holder = browserBlobHolderV1(browserDocumentKeyV1(path, documentId));
-  return {
-    load: PORTS.load,
-    request: (async (input) => {
-      const missing = await store.hold(holder, [new URL(input, "http://browser.invalid").searchParams.get("hash")]).catch(() => null);
-      return new Response(null, { status: missing === null ? 507 : missing.length ? 404 : 200 });
-    })
-  };
-}
-function imagesOf(document) {
-  let held = images.get(document);
-  if (!held) images.set(document, held = { lines: /* @__PURE__ */ new Set(), archive: [], written: /* @__PURE__ */ new Set() });
-  return held;
-}
-function noteArchiveImages(document, lines) {
-  imagesOf(document).archive = lines;
-}
-function noteFolderImages(document, lines) {
-  for (const line of lines) if (line !== void 0) imagesOf(document).lines.add(line);
-}
-async function writeFolderImages(document, signal, ports = PORTS) {
-  const held = imagesOf(document), lines = [...held.lines];
-  const pending2 = referenceLineLinks([...lines, ...held.archive]);
-  while (pending2.length > 0) {
-    signal.throwIfAborted();
-    const link = pending2.pop();
-    if (held.written.has(link.hash)) continue;
-    const bytes2 = await ports.load(link.hash);
-    if (bytes2 === void 0) throw new Error(`folder image blob ${link.hash} is not on this device`);
-    const children = storedChildren(link, bytes2);
-    if (children === null) throw new Error(`folder blob ${link.hash} is damaged`);
-    const response = await ports.request(`${BLOB_ROUTE}?mediaType=application%2Foctet-stream&hash=${link.hash}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: new Uint8Array(bytes2), signal });
-    if (!response.ok) throw new Error(`folder image blob write failed (${response.status})`);
-    pending2.push(...children);
-    if (children.length === 0) held.written.add(link.hash);
-  }
-  for (const line of lines) held.lines.delete(line);
-}
-const BROWSER_DOCUMENT_DATABASE = "semio-browser-documents";
-const HEADS = "heads", ARCHIVES = "archives", EVENTS = "events";
-const request$1 = (pending2) => new Promise((resolve, reject2) => {
-  pending2.onsuccess = () => resolve(pending2.result);
-  pending2.onerror = () => reject2(pending2.error);
-});
-function indexedDbDocumentRecordsV1(factory) {
-  let database;
-  const open = () => database ??= new Promise((resolve, reject2) => {
-    const opening = factory.open(BROWSER_DOCUMENT_DATABASE, 1);
-    opening.onupgradeneeded = () => {
-      opening.result.createObjectStore(HEADS, { keyPath: "key" });
-      opening.result.createObjectStore(ARCHIVES);
-      opening.result.createObjectStore(EVENTS, { autoIncrement: true });
-    };
-    opening.onsuccess = () => {
-      opening.result.onversionchange = () => {
-        opening.result.close();
-        database = void 0;
-      };
-      resolve(opening.result);
-    };
-    opening.onerror = () => reject2(opening.error);
-  }).catch((error2) => {
-    database = void 0;
-    throw error2;
-  });
-  const read2 = async (store2, body) => request$1(body((await open()).transaction(store2, "readonly").objectStore(store2)));
-  const write = async (stores, body) => {
-    const transaction = (await open()).transaction(stores, "readwrite", { durability: "strict" });
-    return new Promise((resolve, reject2) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject2(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
-      try {
-        body(transaction);
-      } catch (error2) {
-        reject2(error2);
-        transaction.abort();
-      }
-    });
-  };
-  return {
-    head: (key2) => read2(HEADS, (store2) => store2.get(key2)),
-    heads: () => read2(HEADS, (store2) => store2.getAll()),
-    archive: (key2) => read2(ARCHIVES, (store2) => store2.get(key2)),
-    commit: (head, archive) => write([HEADS, ARCHIVES], (transaction) => {
-      transaction.objectStore(HEADS).put(head);
-      transaction.objectStore(ARCHIVES).put(archive, head.key);
-    }),
-    remove: (event2) => write([HEADS, ARCHIVES, EVENTS], (transaction) => {
-      transaction.objectStore(HEADS).delete(event2.key);
-      transaction.objectStore(ARCHIVES).delete(event2.key);
-      transaction.objectStore(EVENTS).add(event2);
-    }),
-    append: (event2) => write([EVENTS], (transaction) => void transaction.objectStore(EVENTS).add(event2)),
-    events: () => read2(EVENTS, (store2) => store2.getAll())
-  };
-}
-function broadcastDocumentChannelV1() {
-  const channel = new BroadcastChannel(BROWSER_DOCUMENT_CHANNEL);
-  return {
-    post: (message) => channel.postMessage(message),
-    listen(listener) {
-      const receive = (event2) => listener(event2.data);
-      channel.addEventListener("message", receive);
-      return () => channel.removeEventListener("message", receive);
-    }
-  };
-}
-let shared$1;
-function sharedBrowserFolderV1() {
-  const blobs = browserBlobStore({ factory: globalThis.indexedDB });
-  return shared$1 ??= browserFolderV1({ records: indexedDbDocumentRecordsV1(globalThis.indexedDB), locks: globalThis.navigator?.locks, channel: broadcastDocumentChannelV1(), now: Date.now, forget: (key2) => blobs.acknowledge(browserBlobHolderV1(key2)) });
-}
-function folderEnvelopeUrl(binding, documentId) {
-  return `${FOLDER_ENDPOINT_PATH}?uri=${encodeURIComponent(`folder://${binding.path}`)}&documentId=${encodeURIComponent(documentId)}`;
-}
-async function folderRequest(state2, binding, init) {
-  const url = folderEnvelopeUrl(binding, state2.config.documentId);
-  if (isBrowserFolderPathV1(binding.path)) return await sharedBrowserFolderV1().request(url, init, state2.openClientInstanceId);
-  return await fetchWithTimeout(url, init, { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal });
-}
-function folderWriteFailureCodeV1(error2) {
-  const message = error2 instanceof Error ? error2.message : "";
-  return message.endsWith("(423)") ? "open-elsewhere" : message.endsWith("(507)") ? "quota-exceeded" : "folder-write-failed";
-}
-async function retireCurrentFolderCanonicalBootstrapMirror(state2) {
-  const owner2 = state2.canonicalFolderMirror;
-  if (!owner2) return;
-  if (!await retireFolderCanonicalBootstrapMirror(owner2)) throw new Error("folder canonical bootstrap retirement failed");
-  if (state2.canonicalFolderMirror === owner2) state2.canonicalFolderMirror = null;
-}
-async function writeFolder(state2, binding, archive) {
-  await retireCurrentFolderCanonicalBootstrapMirror(state2);
-  const bytes2 = archive;
-  if (bytes2.length > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("document archive exceeds its fixed byte authority");
-  decodeDocumentArchiveBytes(bytes2);
-  if (state2.folderArchive !== null && equalByteArrays(state2.folderArchive, bytes2)) {
-    emitEvent(state2, { kind: "documentArchiveHeld", archive: bytes2 });
-    return;
-  }
-  const response = await folderRequest(state2, binding, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: ownedArrayBuffer(bytes2) });
-  if (!response.ok) throw new Error(`folder backbone write failed (${response.status})`);
-  await response.text();
-  state2.folderArchive = bytes2;
-  state2.folderBootstrapped = true;
-  emitEvent(state2, { kind: "documentArchiveHeld", archive: bytes2 });
-}
-const archiveWriteQueues = /* @__PURE__ */ new WeakMap();
-const folderHeld = /* @__PURE__ */ new WeakSet();
-const capturedCoverage = /* @__PURE__ */ new WeakMap();
-const ARCHIVE_RETRY_BASE_MS = 200;
-const ARCHIVE_RETRY_MAXIMUM_MS = 5e3;
-function persistFolderArchive(state2, binding, archive, covered = [...state2.pendingMutations]) {
-  const queue2 = archiveWriteQueues.get(state2) ?? { running: null, next: null, failures: 0, retry: null };
-  archiveWriteQueues.set(state2, queue2);
-  if (queue2.retry !== null) clearTimeout(queue2.retry);
-  queue2.retry = null;
-  noteFolderImages(state2, covered.map((envelope) => state2.exactLocalEnvelopes.get(envelope)?.envelope.references));
-  queue2.next = { archive, covered };
-  queue2.running ??= drainArchiveWrites(state2, binding, queue2).finally(() => {
-    queue2.running = null;
-    if (queue2.next !== null && queue2.retry === null && !state2.closed && (state2.status.writeFailure === void 0 || state2.status.writeFailure.code === "edit-not-stored" || state2.status.writeFailure.code === "hub-rejected")) {
-      const next2 = queue2.next;
-      return persistFolderArchive(state2, binding, next2.archive, next2.covered);
-    }
-  });
-  return queue2.running;
-}
-async function drainArchiveWrites(state2, binding, queue2) {
-  while (queue2.next !== null && !state2.closed) {
-    const write = queue2.next;
-    queue2.next = null;
-    try {
-      if (await folderDivergedFromHeld(state2, binding)) {
-        queue2.next ??= write;
-        setStatus(state2, { writeFailure: { code: "external-divergence" } });
-        return;
-      }
-      await writeFolderImages(state2, state2.docAbort.signal, folderImagePorts(binding.path, state2.config.documentId));
-      await writeFolder(state2, binding, write.archive);
-    } catch (error2) {
-      if (state2.closed || state2.docAbort.signal.aborted) return;
-      console.error("[backbone-worker] folder write failed", state2.config.documentId, error2);
-      queue2.failures += 1;
-      queue2.next ??= write;
-      setStatus(state2, { writeFailure: { code: folderWriteFailureCodeV1(error2) } });
-      queue2.retry = setTimeout(() => {
-        queue2.retry = null;
-        const retained = queue2.next;
-        queue2.next = null;
-        if (retained !== null && !state2.closed) void persistFolderArchive(state2, binding, retained.archive, retained.covered);
-      }, Math.min(ARCHIVE_RETRY_BASE_MS * 2 ** (queue2.failures - 1), ARCHIVE_RETRY_MAXIMUM_MS));
-      return;
-    }
-    if (state2.closed) return;
-    queue2.failures = 0;
-    await lateCoverage.get(write.covered);
-    const written = new Set(write.covered);
-    const awaitingHub = new Set(hubBinding(state2.config) === null ? [] : [...state2.outbox, ...[...state2.pendingBatches.values()].flat(), ...atomicHubRows(state2)]);
-    for (const envelope of written) if (awaitingHub.has(envelope)) folderHeld.add(envelope);
-    const released = state2.pendingMutations.filter((envelope) => written.has(envelope) && !awaitingHub.has(envelope));
-    const settled = new Set(released);
-    state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settled.has(envelope));
-    releaseDocumentBackboneOwnership(state2, released);
-    setStatus(state2, { pendingMutations: state2.pendingMutations.length, writeFailure: void 0 });
-  }
-}
-const sealingEdits = /* @__PURE__ */ new WeakMap();
-const lateCoverage = /* @__PURE__ */ new WeakMap();
-function trackSealingEdit(state2, sealed) {
-  const sealing = sealingEdits.get(state2) ?? /* @__PURE__ */ new Set();
-  sealingEdits.set(state2, sealing.add(sealed));
-  const done = () => void sealing.delete(sealed);
-  void sealed.then(done, done);
-}
-function coverageNow(state2) {
-  const covered = [...state2.pendingMutations];
-  const sealing = [...sealingEdits.get(state2) ?? []];
-  if (sealing.length) lateCoverage.set(covered, Promise.allSettled(sealing).then((results) => results.forEach((result2) => result2.status === "fulfilled" && covered.push(...result2.value))));
-  return covered;
-}
-function captureFolderCoverage(state2) {
-  capturedCoverage.set(state2, coverageNow(state2));
-}
-function takeFolderCoverage(state2) {
-  const covered = capturedCoverage.get(state2) ?? coverageNow(state2);
-  capturedCoverage.delete(state2);
-  return covered;
-}
-function discardUnsavedEdits(state2) {
-  const queue2 = archiveWriteQueues.get(state2);
-  if (queue2 !== void 0) {
-    if (queue2.retry !== null) clearTimeout(queue2.retry);
-    queue2.retry = null;
-    queue2.next = null;
-  }
-  capturedCoverage.delete(state2);
-  releaseDocumentBackboneOwnership(state2, [.../* @__PURE__ */ new Set([...state2.pendingMutations, ...state2.outbox, ...[...state2.pendingBatches.values()].flat()])]);
-  discardAtomicHubEdits(state2);
-  state2.pendingMutations = [];
-  state2.outbox = [];
-  state2.pendingBatches.clear();
-  setStatus(state2, { pendingMutations: 0, writeFailure: void 0 });
-}
-async function folderDivergedFromHeld(state2, binding) {
-  const held = state2.folderArchive;
-  const response = await folderRequest(state2, binding);
-  if (response.status === 204 || response.status === 404) {
-    if (state2.folderArchive !== held && state2.folderArchive !== null) throw new Error("folder archive changed during preflight");
-    state2.folderArchive = null;
-    return false;
-  }
-  if (!response.ok) throw new Error(`folder backbone read failed (${response.status})`);
-  const bytes2 = new Uint8Array(await response.arrayBuffer());
-  return state2.folderArchive === null || !equalByteArrays(state2.folderArchive, bytes2);
-}
-function resumeBlockedFolderArchive(state2, binding) {
-  const queue2 = archiveWriteQueues.get(state2);
-  const code = state2.status.writeFailure?.code;
-  if (queue2 === void 0 || queue2.running !== null || queue2.next === null || code !== "external-divergence" && code !== "folder-unreadable") return;
-  const waiting = queue2.next;
-  queue2.next = null;
-  void persistFolderArchive(state2, binding, waiting.archive, waiting.covered);
-}
-function folderWorkUnacknowledged(state2) {
-  if (folderBinding(state2.config) === null) return false;
-  const queue2 = archiveWriteQueues.get(state2);
-  return state2.pendingMutations.some((envelope) => !folderHeld.has(envelope)) || queue2 !== void 0 && (queue2.running !== null || queue2.next !== null || queue2.retry !== null);
-}
-async function settleFolderArchive(state2, timeoutMs, signal) {
-  const deadline = Date.now() + timeoutMs;
-  while (folderWorkUnacknowledged(state2)) {
-    const queue2 = archiveWriteQueues.get(state2);
-    const idle2 = queue2 === void 0 || queue2.running === null && queue2.next === null && queue2.retry === null;
-    if (Date.now() >= deadline || idle2) return false;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  return true;
-}
-async function reserveFolderCanonicalBootstrapMirror(state2, binding, bootstrap) {
-  const identity2 = { binding, documentId: state2.config.documentId };
-  const source = JSON.stringify({
-    schema: "semio.backbone.canonical-bootstrap-folder-mirror-reserve/v1",
-    artifactSchema: bootstrap.artifact_schema,
-    descriptorDigestV1: executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)),
-    aggregateSha256: executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)),
-    baselineFrontier: {
-      documentId: bootstrap.baseline_frontier.document_id,
-      headEditOrdinal: bootstrap.baseline_frontier.head_edit_ordinal,
-      headEditId: bootstrap.baseline_frontier.head_edit_id,
-      lastCommitSeq: bootstrap.baseline_frontier.last_commit_seq,
-      chainSha256: executionTargetHex(new Uint8Array(bootstrap.baseline_frontier.chain_hash))
-    }
-  });
-  const response = await fetchWithTimeout(
-    folderCanonicalBootstrapMirrorUrl(identity2, "reserve"),
-    { method: "POST", headers: { "content-type": "application/json" }, body: source },
-    { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal }
-  );
-  const receipt2 = response.ok ? await response.json() : null;
-  if (!response.ok || receipt2?.schema !== "semio.backbone.canonical-bootstrap-folder-mirror-owner/v1" || typeof receipt2.epoch !== "number" || !Number.isSafeInteger(receipt2.epoch) || Number(receipt2.epoch) < 1 || typeof receipt2.capability !== "string" || !/^[0-9a-f]{64}$/u.test(receipt2.capability))
-    throw new Error(`folder canonical bootstrap reserve failed (${response.status})`);
-  return { ...identity2, epoch: Number(receipt2.epoch), capability: receipt2.capability };
-}
-async function stageFolderCanonicalBootstrapMirror(state2, owner2, pack, spr) {
-  const archive = encodeDocumentArchiveBytes({ parent_pack: pack, parent_spr: spr, members: [] });
-  const response = await fetchWithTimeout(
-    folderCanonicalBootstrapMirrorUrl(owner2, "stage"),
-    { method: "PUT", headers: { ...folderCanonicalBootstrapMirrorHeaders(owner2), "content-type": "application/octet-stream" }, body: ownedArrayBuffer(archive) },
-    { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal }
-  );
-  if (!response.ok) throw new Error(`folder canonical bootstrap stage failed (${response.status})`);
-}
-async function publishFolderCanonicalBootstrapMirror(state2, owner2) {
-  const response = await fetchWithTimeout(folderCanonicalBootstrapMirrorUrl(owner2, "publish"), { method: "POST", headers: folderCanonicalBootstrapMirrorHeaders(owner2) }, { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal });
-  if (!response.ok) throw new Error(`folder canonical bootstrap publish failed (${response.status})`);
-}
-async function pollFolderOnce(state2, binding) {
-  try {
-    const held = state2.folderArchive;
-    const response = await folderRequest(state2, binding);
-    if (response.status === 204 || response.status === 404) {
-      if (state2.folderArchive !== held) return;
-      if (!state2.folderBootstrapped) emitEvent(state2, { kind: "documentArchiveAbsent" });
-      state2.folderBootstrapped = true;
-      if (held !== null) state2.folderArchive = null;
-      if (state2.status.writeFailure?.code === "folder-unreadable") {
-        resumeBlockedFolderArchive(state2, binding);
-        setStatus(state2, { writeFailure: void 0 });
-      } else if (held !== null) setStatus(state2, {});
-      seedConfigFacet(state2, null);
-      return;
-    }
-    if (!response.ok) throw new Error(`folder backbone read failed (${response.status})`);
-    const archive = new Uint8Array(await response.arrayBuffer());
-    if (state2.folderArchive !== held) return;
-    decodeDocumentArchiveBytes(archive);
-    const echo = state2.folderArchive !== null && equalByteArrays(state2.folderArchive, archive);
-    if (!echo && state2.folderBootstrapped && state2.facetBacklog.length === 0 && folderWorkUnacknowledged(state2)) {
-      setStatus(state2, { writeFailure: { code: "external-divergence" } });
-      return;
-    }
-    state2.folderArchive = archive;
-    state2.folderBootstrapped = true;
-    if (!echo) emitEvent(state2, { kind: "documentArchiveReplaced", archive });
-    resumeBlockedFolderArchive(state2, binding);
-    if (state2.status.writeFailure?.code === "external-divergence" || state2.status.writeFailure?.code === "folder-unreadable") setStatus(state2, { writeFailure: void 0 });
-    else setStatus(state2, {});
-    if (!echo || state2.facetValue === void 0) seedConfigFacet(state2, archive);
-  } catch (error2) {
-    if (state2.docAbort.signal.aborted) return;
-    console.error("[backbone-worker] folder poll failed", state2.config.documentId, error2);
-    setStatus(state2, { writeFailure: { code: "folder-unreadable" } });
-  }
-}
-function startSanityPolling(state2) {
-  const scheduleNext = () => {
-    if (state2.closed) return;
-    const jitterMs = SANITY_POLL_MIN_MS + Math.random() * (SANITY_POLL_MAX_MS - SANITY_POLL_MIN_MS);
-    state2.sanityPollTimer = setTimeout(tick, jitterMs);
-  };
-  const tick = () => {
-    if (state2.closed) return;
-    if (!state2.watchHealthy || state2.status.writeFailure?.code === "folder-unreadable") void state2.revalidateFolder();
-    scheduleNext();
-  };
-  scheduleNext();
-}
-let streamMuxEndpoint = null;
-function installStreamMuxEndpoint(endpoint) {
-  streamMuxEndpoint = endpoint;
-}
-function watchFolder(state2, binding) {
-  void state2.revalidateFolder();
-  startSanityPolling(state2);
-  if (isBrowserFolderPathV1(binding.path)) {
-    const stop = sharedBrowserFolderV1().watch(browserDocumentKeyV1(binding.path, state2.config.documentId), () => void state2.revalidateFolder());
-    state2.docAbort.signal.addEventListener("abort", stop, { once: true });
-    state2.watchHealthy = true;
-    return;
-  }
-  streamMuxEndpoint?.open(
-    DEV_STREAM_ROUTES.backboneFolder,
-    `folder://${binding.path}`,
-    {
-      opened: (mode) => {
-        state2.watchHealthy = true;
-        if (mode === "fresh") void state2.revalidateFolder();
-      },
-      data: () => state2.revalidateFolder(),
-      end: () => {
-        state2.watchHealthy = false;
-      }
-    },
-    { signal: state2.docAbort.signal }
-  );
-}
-const outgoing = /* @__PURE__ */ new WeakMap();
-const incoming = /* @__PURE__ */ new WeakMap();
-async function localAtomicDocumentFrames(state2, part, direction) {
-  const scope2 = { documentId: state2.config.documentId, actor: state2.config.actor, generation: state2.openClientInstanceId };
-  if (artifacts.get(state2.runtimeKey) !== state2) throw new Error("atomic backbone: retired document actor");
-  const slots = direction === "outgoing" ? outgoing : incoming;
-  let slot = slots.get(state2);
-  if (slot === void 0) {
-    slot = { assembly: new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch), bytes: 0, messages: 0 };
-    slots.set(state2, slot);
-  }
-  if (direction === "outgoing") {
-    if (state2.pendingDocumentBackboneMessages + 1 > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumMessages || state2.pendingDocumentBackboneBytes + part.message.length > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumBytes) {
-      throw new Error("atomic backbone: local outbox capacity");
-    }
-    slot.bytes += part.message.length;
-    slot.messages += 1;
-    state2.pendingDocumentBackboneBytes += part.message.length;
-    state2.pendingDocumentBackboneMessages += 1;
-  }
-  const sealed = await slot.assembly.admit(scope2, part.part);
-  if (artifacts.get(state2.runtimeKey) !== state2) throw new Error("atomic backbone: retired document actor");
-  if (!sealed) return void 0;
-  if (direction === "outgoing" && state2.pendingMutations.length + sealed.envelopes.length > PENDING_MUTATIONS_QUEUE_LIMIT) {
-    throw new Error("atomic backbone: local mutation queue capacity");
-  }
-  const result2 = {
-    editId: sealed.editId,
-    parts: sealed.parts,
-    frames: sealed.parts.map((envelopes) => encodeBackboneMessage({ kind: "mutations", envelopes })),
-    envelopes: sealed.envelopes,
-    bytes: slot.bytes,
-    messages: slot.messages
-  };
-  slot.bytes = 0;
-  slot.messages = 0;
-  return result2;
-}
-function retireLocalAtomicDocumentFrames(state2) {
-  for (const slots of [outgoing, incoming]) {
-    const slot = slots.get(state2);
-    if (slot) {
-      slot.assembly.retire();
-      state2.pendingDocumentBackboneBytes -= slot.bytes;
-      state2.pendingDocumentBackboneMessages -= slot.messages;
-    }
-    slots.delete(state2);
-  }
-}
-function clearArtifactRebootstrapDeadline(state2, owner2) {
-  if (!owner2) return;
-  clearTimeout(owner2.timer);
-  if (state2.artifactRebootstrapOwner === owner2) {
-    state2.artifactRebootstrapOwner = null;
-    state2.artifactRebootstrapDeadlineMs = null;
-    state2.artifactRebootstrapDeadlineTimer = null;
-  }
-}
-function abortArtifactRebootstrap(state2) {
-  clearArtifactRebootstrapDeadline(state2, state2.artifactRebootstrapOwner);
-  state2.artifactRebootstrapRequired = false;
-}
-function clearArtifactBootstrapDeadline(state2, owner2) {
-  const timer = owner2?.deadlineTimer ?? null;
-  if (timer !== null) clearTimeout(timer);
-  if (owner2) {
-    owner2.deadlineTimer = null;
-    owner2.deadlineMs = null;
-  }
-  if (state2.artifactBootstrapOwner === owner2) {
-    state2.artifactBootstrapDeadlineTimer = null;
-    state2.artifactBootstrapDeadlineMs = null;
-  }
-}
-function abortArtifactBootstrap(state2) {
-  const owner2 = state2.artifactBootstrapOwner;
-  if (owner2) clearArtifactBootstrapDeadline(state2, owner2);
-  else if (state2.artifactBootstrapDeadlineTimer !== null) clearTimeout(state2.artifactBootstrapDeadlineTimer);
-  const bootstrap = state2.artifactBootstrap;
-  if (bootstrap && typeof bootstrap.abort === "function") bootstrap.abort();
-  state2.artifactBootstrap = null;
-  state2.artifactBootstrapOwner = null;
-  state2.artifactBootstrapDeadlineMs = null;
-  state2.artifactBootstrapDeadlineTimer = null;
-  state2.pendingResumeToken = null;
-  state2.requiredTailFrontier = null;
-  if (owner2?.folderMirror && state2.canonicalFolderMirror !== owner2.folderMirror) void retireFolderCanonicalBootstrapMirror(owner2.folderMirror);
-}
-function boundedBootstrapDiagnostic(error2) {
-  const message = error2 instanceof Error ? error2.message : String(error2);
-  if (new TextEncoder().encode(message).byteLength <= ARTIFACT_BOOTSTRAP_DIAGNOSTIC_MAX_BYTES) return message;
-  let end = message.length;
-  while (end > 0 && new TextEncoder().encode(message.slice(0, end)).byteLength > ARTIFACT_BOOTSTRAP_DIAGNOSTIC_MAX_BYTES - 3) end -= 1;
-  return `${message.slice(0, end)}...`;
-}
-function artifactBootstrapFailure(state2, error2) {
-  const message = boundedBootstrapDiagnostic(error2);
-  const normalized = message.toLowerCase();
-  const cancelled = state2.closed || state2.docAbort.signal.aborted || normalized.includes("cancel");
-  const deadline = normalized.includes("deadline") || normalized.includes("timed out") || normalized.includes("timeout");
-  const invalid2 = normalized.includes("snapshot") || normalized.includes("schema") || normalized.includes("digest") || normalized.includes("descriptor") || normalized.includes("canonical pair") || normalized.includes("scope") || normalized.includes("chunk") || normalized.includes("frontier") || normalized.includes("without an active transfer") || normalized.includes("before artifact");
-  const code = cancelled ? "cancelled" : deadline ? "deadline-exceeded" : invalid2 ? "invalid-bootstrap" : "transport-failure";
-  const scope2 = artifactScope(state2);
-  return { kind: "artifact-bootstrap-failed", documentId: state2.config.documentId, clientInstanceId: state2.openClientInstanceId, ...scope2 === void 0 ? {} : { scope: scope2 }, code, message, retryable: code !== "invalid-bootstrap" };
-}
-const scopedDirectoryStreams = /* @__PURE__ */ new Map();
-const directoryCommandOperations = /* @__PURE__ */ new Map();
-const directoryCommandQueue = [];
-const spaceArtifactCreationOperations = /* @__PURE__ */ new Map();
-const spaceArtifactCreationCatalogOperations = /* @__PURE__ */ new Map();
-function closeArtifactRuntime(runtimeKey) {
-  const state2 = artifacts.get(runtimeKey);
-  if (!state2) return;
-  state2.closed = true;
-  retireLocalAtomicDocumentFrames(state2);
-  retireAtomicHubDocument(state2);
-  state2.browserActorViewState = null;
-  abortArtifactRebootstrap(state2);
-  abortArtifactBootstrap(state2);
-  state2.docAbort.abort();
-  const folder = folderBinding(state2.config);
-  if (folder && isBrowserFolderPathV1(folder.path)) sharedBrowserFolderV1().release(browserDocumentKeyV1(folder.path, state2.config.documentId));
-  documentServices.documentClosed(runtimeKey);
-  dropDocumentExecutionTargetLease(state2);
-  state2.socket?.close();
-  if (state2.sanityPollTimer != null) clearTimeout(state2.sanityPollTimer);
-  if (state2.transientRefusal?.timer != null) clearTimeout(state2.transientRefusal.timer);
-  state2.transientRefusal = null;
-  state2.channel.close();
-  state2.exactLocalEnvelopes = /* @__PURE__ */ new WeakMap();
-  state2.pendingDocumentBackboneBytes = 0;
-  state2.pendingDocumentBackboneMessages = 0;
-  artifacts.delete(runtimeKey);
-}
-const transientStatuses = [429, 502, 503, 504];
-const maxAttempts = 4;
-const backoffInitialMs = 500;
-const backoffFactor = 2;
-const backoffMaxMs = 8e3;
-var contract$3 = {
-  transientStatuses,
-  maxAttempts,
-  backoffInitialMs,
-  backoffFactor,
-  backoffMaxMs
-};
-function executionTargetRetryDelayV1(retry) {
-  return Math.min(contract$3.backoffMaxMs, contract$3.backoffInitialMs * contract$3.backoffFactor ** Math.min(Math.max(retry - 1, 0), 30));
-}
-function executionTargetTransientStatusV1(status) {
-  return contract$3.transientStatuses.includes(status);
-}
-async function requestExecutionTargetAssetV1(request2, options) {
-  for (let attempt = 1; ; attempt += 1) {
-    const answer = await request2();
-    if (!executionTargetTransientStatusV1(answer.status) || attempt >= contract$3.maxAttempts || options.signal.aborted) return answer;
-    void answer.body?.cancel().catch(() => void 0);
-    options.onRetry(attempt + 1, contract$3.maxAttempts);
-    await options.sleep(executionTargetRetryDelayV1(attempt), options.signal);
-  }
-}
-function executionTargetRetrySleepV1(ms, signal) {
-  return new Promise((resolve, reject2) => {
-    if (signal.aborted) {
-      reject2(signal.reason ?? new Error("document execution target: cancelled"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    const abort = () => {
-      clearTimeout(timer);
-      reject2(signal.reason ?? new Error("document execution target: cancelled"));
-    };
-    signal.addEventListener("abort", abort, { once: true });
-  });
-}
-function parseWindowSelectionCapabilitiesV1(value) {
-  if (value === void 0) return [];
-  if (!Array.isArray(value) || value.length > 64) throw new Error("window-selection.invalid-capabilities");
-  const seen = /* @__PURE__ */ new Set();
-  return Object.freeze(value.map((item) => {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) throw new Error("window-selection.invalid-capability");
-    const row = item, keys = ["version", "appId", "windowKindId", "actionId"];
-    if (Object.keys(row).length !== keys.length || keys.some((key22) => !Object.hasOwn(row, key22)) || row.version !== 1) throw new Error("window-selection.invalid-capability");
-    for (const key22 of ["appId", "windowKindId", "actionId"]) {
-      const text2 = row[key22];
-      if (typeof text2 !== "string" || text2.length === 0 || new TextEncoder().encode(text2).byteLength > 1024 || /\p{Cc}/u.test(text2)) throw new Error("window-selection.invalid-capability");
-    }
-    const result2 = { version: 1, appId: row.appId, windowKindId: row.windowKindId, actionId: row.actionId }, key2 = JSON.stringify(result2);
-    if (seen.has(key2)) throw new Error("window-selection.duplicate-capability");
-    seen.add(key2);
-    return Object.freeze(result2);
-  }));
-}
-function commitWitnessAdmittedV1(appChannelVersion2, declaredVersion) {
-  return Number(appChannelVersion2) === DOCUMENT_EXECUTION_PROTOCOL_APP_CHANNEL_VERSION_V1 && declaredVersion !== void 0 && Number(declaredVersion) === 1;
-}
-class DocumentExecutionTargetLease {
-  [documentExecutionTargetLeaseBrand] = true;
-  #fields;
-  #hubOrigin;
-  #component;
-  #descriptor;
-  #moduleUrl = null;
-  #live = true;
-  #retirement = new AbortController();
-  #browserActorGrant = null;
-  #verifiedBrowserActorChild = null;
-  #windowSelectionCapabilities = [];
-  #pickerCustodyCapabilities = [];
-  #commitWitnessVersion;
-  #browserActorOpen = null;
-  #renderSurfaces = null;
-  constructor(token2, fields2, hubOrigin, component, descriptor) {
-    if (token2 !== documentExecutionTargetLeaseMintToken) throw new Error("document execution target lease: private constructor");
-    this.#fields = fields2;
-    this.#hubOrigin = hubOrigin;
-    this.#component = component;
-    this.#descriptor = descriptor;
-    Object.freeze(this);
-  }
-  get live() {
-    return this.#live;
-  }
-  get hubOrigin() {
-    return this.#hubOrigin;
-  }
-  fields() {
-    if (!this.#live) throw new Error("document execution target lease: dropped");
-    return Object.freeze(structuredClone(this.#fields));
-  }
-  /** 🪟️ The verified window and panel bodies this target's actor child renders (see {@link DocumentRenderSurfacesV1}). */
-  renderSurfaces() {
-    if (!this.#live || !this.#descriptor) throw new Error("document browser actor: dropped render descriptor");
-    this.#renderSurfaces ??= parseVerifiedPackageDescriptorV1(this.#descriptor, this.#fields);
-    return this.#renderSurfaces;
-  }
-  get retirement() {
-    return this.#retirement.signal;
-  }
-  admitBrowserActor(token2, receipt2, retireAtMs, open) {
-    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || this.#browserActorGrant !== null || !Number.isSafeInteger(retireAtMs)) throw new Error("document browser actor: private grant");
-    const parsed = parseDocumentSocketGrantReceiptV1(receipt2);
-    if (parsed.expiresAtMs > retireAtMs) throw new Error("document browser actor: invalid grant");
-    open.assertCurrent();
-    this.#browserActorOpen = Object.freeze({ binding: structuredClone(open.binding), intent: structuredClone(open.intent), assertCurrent: open.assertCurrent });
-    this.#browserActorGrant = Object.freeze({ actorId: parsed.actorId, reserveBeforeMs: parsed.expiresAtMs, retireAtMs });
-  }
-  /** ⏯️ Adopts the fields a reconnect's fresh plan projects for the SAME execution target ({@link sameExecutionTargetV1}): the
-   * newer active checkpoint and revalidation witness a suspended child resumes under. Anything else is another target. */
-  refresh(token2, fields2) {
-    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || !sameExecutionTargetV1(this.#fields, fields2)) throw new Error("document execution target lease: another target");
-    this.#fields = structuredClone(fields2);
-  }
-  /** 🔁️ Re-admits the SAME hub actor on a fresh socket grant after a short link loss, keeping the verified target and
-   * the live child: the hub binds a session's actor to the session, so a grant naming another actor is refused. */
-  readmitBrowserActor(token2, receipt2, retireAtMs, open) {
-    const current2 = this.#browserActorGrant;
-    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || current2 === null || !Number.isSafeInteger(retireAtMs)) throw new Error("document browser actor: private grant");
-    const parsed = parseDocumentSocketGrantReceiptV1(receipt2);
-    if (parsed.actorId !== current2.actorId || parsed.expiresAtMs > retireAtMs) throw new Error("document browser actor: invalid grant");
-    open.assertCurrent();
-    this.#browserActorOpen = Object.freeze({ binding: structuredClone(open.binding), intent: structuredClone(open.intent), assertCurrent: open.assertCurrent });
-    this.#browserActorGrant = Object.freeze({ actorId: parsed.actorId, reserveBeforeMs: parsed.expiresAtMs, retireAtMs });
-    return this.#browserActorGrant;
-  }
-  assertBrowserActorCurrent() {
-    if (!this.#live || !this.#browserActorOpen) throw new Error("document browser actor: retired open owner");
-    this.#browserActorOpen.assertCurrent();
-  }
-  assertBrowserActorDescribeCapacity() {
-    if (!this.#live || !this.#descriptor) throw new Error("document browser actor: dropped descriptor");
-    assertBrowserActorDescribeCapacityV1(this.#descriptor.byteLength);
-  }
-  /** 📜 Reads installed service declarations only from this verified immutable owner descriptor. */
-  documentServices() {
-    if (!this.#live || this.#descriptor === null) throw new Error("installed-service.owner-retired");
-    const descriptor = decodePackValue(this.#descriptor);
-    const manifest = descriptor.manifest;
-    const topics = manifest.topicContributions;
-    if (topics === void 0) return [];
-    if (!Array.isArray(topics) || topics.length > 64) throw new Error("installed-service.invalid-declarations");
-    return topics.flatMap((value) => {
-      if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("installed-service.invalid-declarations");
-      const topic = value;
-      return topic.topic === DOCUMENT_SERVICE_TOPIC_V1 ? [admitDocumentServiceWireDeclarationV1(this.#fields.package.pluginId, packValueToExactJson(topic.payload))] : [];
-    });
-  }
-  async activateBrowserActor(child, signal, assertSession, report, retry) {
-    const open = this.#browserActorOpen, grant = this.#browserActorGrant, actor = this.#fields.browserActor;
-    if (!open || !grant || actor.kind !== "closed-browser-actor") throw new Error("document browser actor: missing private authority");
-    const assertCurrent2 = () => {
-      assertSession();
-      open.assertCurrent();
-      if (!this.#live || this.#browserActorOpen !== open || this.#browserActorGrant !== grant) throw new Error("document browser actor: retired authority");
-    };
-    const readControl = () => ({ signal, deadlineAtMs: Math.min(grant.reserveBeforeMs, grant.retireAtMs, Date.now() + SOCKET_GRANT_REQUEST_TIMEOUT_MS), assertCurrent: assertCurrent2 });
-    let control = readControl();
-    let source, result2;
-    try {
-      assertExecutionTargetRead(control);
-      this.assertBrowserActorDescribeCapacity();
-      const response = await requestExecutionTargetAssetV1(() => browserExecutionTargetAssetRequest(open.binding, open.intent.scope.documentId, "browser-actor", open.intent, { timeoutMs: SOCKET_GRANT_REQUEST_TIMEOUT_MS, signal }), {
-        signal,
-        sleep: executionTargetRetrySleepV1,
-        onRetry: (attempt, of) => {
-          assertCurrent2();
-          retry({ stage: "browser-actor", completedBytes: attempt, totalBytes: of });
-        }
-      });
-      control = readControl();
-      source = await readExecutionTargetBody(response, actor.byteLength, DOCUMENT_BROWSER_ACTOR_MAX_BYTES, "browser-actor", control, report);
-      assertExecutionTargetRead(control);
-      if (await executionTargetSha256Hex(source) !== actor.sha256) throw new Error("document browser actor: body integrity");
-      assertExecutionTargetRead(control);
-      report({ stage: "actor-transfer", completedBytes: 0, totalBytes: actor.byteLength });
-      await child.load(source.buffer, (progress2) => report({ stage: `actor-${progress2.stage}`, completedBytes: progress2.completedBytes, totalBytes: progress2.totalBytes }));
-      assertExecutionTargetRead(control);
-      report({ stage: "actor-describe", completedBytes: 0, totalBytes: 1 });
-      result2 = await child.invoke(["describe", "describe"], []);
-      report({ stage: "actor-describe", completedBytes: 1, totalBytes: 1 });
-      assertExecutionTargetRead(control);
-      if (!(result2 instanceof Uint8Array) || !(result2.buffer instanceof ArrayBuffer) || result2.byteOffset !== 0 || result2.byteLength !== result2.buffer.byteLength || !this.#descriptor) throw new Error("document browser actor: describe shape");
-      report({ stage: "actor-verify", completedBytes: 0, totalBytes: 1 });
-      verifyBrowserActorDescribeV1(result2, this.#descriptor, { decode: decodePackValue, encode: encodePackValue });
-      const verified2 = decodePackValue(this.#descriptor);
-      this.#windowSelectionCapabilities = parseWindowSelectionCapabilitiesV1(verified2.windowSelectionReceipts === void 0 ? void 0 : packValueToExactJson(verified2.windowSelectionReceipts));
-      this.#pickerCustodyCapabilities = parseWindowSelectionCapabilitiesV1(verified2.pickerCustodyReceipts === void 0 ? void 0 : packValueToExactJson(verified2.pickerCustodyReceipts));
-      this.#commitWitnessVersion = verified2.commitWitnessVersion;
-      report({ stage: "actor-verify", completedBytes: 1, totalBytes: 1 });
-      assertExecutionTargetRead(control);
-    } finally {
-      if (source?.byteLength) source.fill(0);
-      if (result2 !== void 0) for (const buffer of measureChildValue(result2, BROWSER_ACTOR_CHILD_LIMITS.outputBytes).transfers) new Uint8Array(buffer).fill(0);
-    }
-    this.#verifiedBrowserActorChild = child;
-  }
-  /** 🎟️ Checks the exact described child against the application channel and the guest's declared commit witness support. */
-  browserActorCommitWitnessNegotiated(child) {
-    return this.#live && this.#verifiedBrowserActorChild === child && commitWitnessAdmittedV1(this.#fields.package.executionProtocol.appChannelVersion, this.#commitWitnessVersion);
-  }
-  /** 🔐️ A live, byte-verified child grants only its explicitly declared exact selection channel. */
-  browserActorWindowSelectionNegotiated(child, appId, windowKindId, actionId) {
-    if (!this.#live || this.#verifiedBrowserActorChild !== child || appId !== this.#fields.surface.appId) return false;
-    try {
-      this.assertBrowserActorCurrent();
-    } catch {
-      return false;
-    }
-    return this.#windowSelectionCapabilities.some((row) => row.appId === appId && row.windowKindId === windowKindId && row.actionId === actionId);
-  }
-  /** 📎️ A live, byte-verified child grants only its separately declared Picker custody channel. */
-  browserActorPickerCustodyNegotiated(child, appId, windowKindId, actionId) {
-    if (!this.#live || this.#verifiedBrowserActorChild !== child || appId !== this.#fields.surface.appId) return false;
-    try {
-      this.assertBrowserActorCurrent();
-    } catch {
-      return false;
-    }
-    return this.#pickerCustodyCapabilities.some((row) => row.appId === appId && row.windowKindId === windowKindId && row.actionId === actionId);
-  }
-  browserActorGrant() {
-    return this.#live ? this.#browserActorGrant : null;
-  }
-  drop() {
-    if (!this.#live) return;
-    this.#live = false;
-    this.#retirement.abort();
-    this.#browserActorGrant = null;
-    this.#verifiedBrowserActorChild = null;
-    this.#windowSelectionCapabilities = [];
-    this.#pickerCustodyCapabilities = [];
-    this.#commitWitnessVersion = void 0;
-    this.#browserActorOpen = null;
-    this.#component?.fill(0);
-    this.#descriptor?.fill(0);
-    this.#component = null;
-    this.#descriptor = null;
-    this.#renderSurfaces = null;
-    if (this.#moduleUrl !== null) {
-      URL.revokeObjectURL(this.#moduleUrl);
-      this.#moduleUrl = null;
-    }
-  }
-}
-function browserExecutionTargetAssetRequest(binding, documentId, asset, intent, options) {
-  const path = executionTargetAssetPath(binding.spaceId, documentId, asset);
-  if (!/^\/spaces\/[^/?#]+\/documents\/[^/?#]+\/execution-target\/(?:manifest|component|descriptor|browser-actor)$/u.test(path)) return Promise.reject(new Error("document execution target: operation denied"));
-  if (intent.scope.spaceId !== binding.spaceId || intent.scope.documentId !== documentId) return Promise.reject(new Error("document execution target: operation denied"));
-  return hubSessionFetch(`${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(intent) }, options);
-}
-async function installDocumentExecutionTargetLease(state2, binding, plan, intent, assertOwner) {
-  const signal = state2.docAbort.signal;
-  const options = { timeoutMs: SOCKET_GRANT_REQUEST_TIMEOUT_MS, signal };
-  const readControl = () => ({ signal, deadlineAtMs: Math.min(plan.expiresAtUnixMs, Date.now() + SOCKET_GRANT_REQUEST_TIMEOUT_MS), assertCurrent: assertOwner });
-  const report = (progress2) => emitExecutionTargetStatus(state2, binding, "verifying", progress2);
-  const request2 = (asset) => requestExecutionTargetAssetV1(() => browserExecutionTargetAssetRequest(binding, state2.config.documentId, asset, intent, options), {
-    signal,
-    sleep: executionTargetRetrySleepV1,
-    onRetry: (attempt, of) => {
-      assertOwner();
-      emitExecutionTargetStatus(state2, binding, "retrying", { stage: asset, completedBytes: attempt, totalBytes: of });
-    }
-  });
-  let component = null;
-  let descriptorBytes = null;
-  try {
-    if (signal.aborted) throw new Error("document execution target: cancelled");
-    report({ stage: "manifest", completedBytes: 0, totalBytes: 1 });
-    assertExecutionTargetRead(readControl());
-    const manifestResponse = await request2("manifest");
-    const manifestControl = readControl();
-    const fields2 = parseDocumentExecutionTargetLeaseFieldsV1(await readExecutionTargetJson(manifestResponse, EXECUTION_TARGET_MANIFEST_MAX_BYTES, manifestControl));
-    if (!sameLeaseFieldsV1(
-      fields2,
-      receiptFreeFields(plan, { component: fields2.component.byteLength, descriptor: fields2.descriptor.byteLength, browserActor: fields2.browserActor.kind === "closed-browser-actor" ? fields2.browserActor.byteLength : void 0 })
-    ))
-      throw new Error("document execution target: manifest mismatch");
-    report({ stage: "manifest", completedBytes: 1, totalBytes: 1 });
-    if (signal.aborted) throw new Error("document execution target: cancelled");
-    assertExecutionTargetRead(readControl());
-    const componentResponse = await request2("component");
-    const componentControl = readControl();
-    component = await readExecutionTargetBody(componentResponse, fields2.component.byteLength, DOCUMENT_EXECUTION_TARGET_COMPONENT_MAX_BYTES, "component", componentControl, report);
-    if (signal.aborted) throw new Error("document execution target: cancelled");
-    assertExecutionTargetRead(readControl());
-    const descriptorResponse = await request2("descriptor");
-    const descriptorControl = readControl();
-    descriptorBytes = await readExecutionTargetBody(descriptorResponse, fields2.descriptor.byteLength, DOCUMENT_EXECUTION_TARGET_DESCRIPTOR_MAX_BYTES, "descriptor", descriptorControl, report);
-    if (signal.aborted) throw new Error("document execution target: cancelled");
-    const verifyControl = readControl();
-    assertExecutionTargetRead(verifyControl);
-    report({ stage: "verify", completedBytes: 0, totalBytes: 3 });
-    if (await executionTargetSha256Hex(component) !== fields2.component.sha256) throw new Error("document execution target: component integrity");
-    assertExecutionTargetRead(verifyControl);
-    report({ stage: "verify", completedBytes: 1, totalBytes: 3 });
-    if (blake3Hex(component) !== fields2.component.blake3) throw new Error("document execution target: component integrity");
-    assertExecutionTargetRead(verifyControl);
-    report({ stage: "verify", completedBytes: 2, totalBytes: 3 });
-    if (await executionTargetSha256Hex(descriptorBytes) !== fields2.descriptor.sha256) throw new Error("document execution target: descriptor integrity");
-    parseVerifiedPackageDescriptorV1(descriptorBytes, fields2);
-    assertExecutionTargetRead(verifyControl);
-    report({ stage: "verify", completedBytes: 3, totalBytes: 3 });
-    if (signal.aborted) throw new Error("document execution target: cancelled");
-    assertExecutionTargetRead(verifyControl);
-    const lease = new DocumentExecutionTargetLease(documentExecutionTargetLeaseMintToken, fields2, binding.baseUrl.replace(/\/+$/u, ""), component, descriptorBytes);
-    component = null;
-    descriptorBytes = null;
-    return lease;
-  } finally {
-    component?.fill(0);
-    descriptorBytes?.fill(0);
-  }
-}
-function documentBrowserActorLease(state2) {
-  const lease = state2.executionTargetLease, binding = hubBinding(state2.config);
-  if (state2.closed || state2.docAbort.signal.aborted || artifacts.get(state2.runtimeKey) !== state2 || !binding || !lease?.live) throw new Error("document browser actor: unavailable");
-  const fields2 = lease.fields();
-  if (state2.runtimeKey !== documentRuntimeKeyForConfig(state2.config) || fields2.scope.spaceId !== binding.spaceId || fields2.scope.documentId !== state2.config.documentId || fields2.artifact.schema !== state2.config.schema || lease.hubOrigin !== binding.baseUrl.replace(/\/+$/u, ""))
-    throw new Error("document browser actor: scope mismatch");
-  if (binding.requestedSurfaceId !== void 0 && binding.requestedSurfaceId !== fields2.surface.surfaceId || binding.installedTarget !== void 0 && !sameLeaseFieldsV1(binding.installedTarget, fields2))
-    throw new Error("document browser actor: selection mismatch");
-  return lease;
-}
-const COLD_DOCUMENT_PAIR_PAGE_BYTES = 64 * 1024;
-const COLD_DOCUMENT_PAIR_MAXIMUM_BYTES = DOCUMENT_ARCHIVE_MAXIMUM_BYTES;
-const COLD_DOCUMENT_PAIR_MAXIMUM_PAGES = COLD_PAIR_MAXIMUM_PAGES;
-const verifiedColdDocumentPairMintToken = /* @__PURE__ */ Symbol("semio.os.verified-cold-document-pair.mint/v1");
-let verifiedColdDocumentPairGeneration = 0n;
-class VerifiedColdDocumentPair {
-  transferGeneration;
-  /** 🧊️ Set once the guest applied this pair: from then on the document frontier advances with live `Commands`/`Ack`
-   * frames past the baseline, so only the pair's ownership stays pinned, never its frontier. */
-  applied = false;
-  pageCount;
-  frontier;
-  runtimeKey;
-  config;
-  socket;
-  linkSuspended = false;
-  clientInstanceId;
-  lease;
-  publishedPack;
-  publishedSpr;
-  descriptorSha256;
-  packSha256;
-  sprSha256;
-  aggregateSha256;
-  pack;
-  spr;
-  state;
-  constructor(token2, state2, lease, bootstrap, pair, published) {
-    this.state = state2;
-    if (token2 !== verifiedColdDocumentPairMintToken || verifiedColdDocumentPairGeneration === 0xffffffffffffffffn) throw new Error("cold document pair: private owner");
-    const total = pair.pack.byteLength + pair.spr.byteLength;
-    if (pair.pack.byteLength !== bootstrap.pack_length || pair.spr.byteLength !== bootstrap.spr_length || total < 2 || total > COLD_DOCUMENT_PAIR_MAXIMUM_BYTES || Math.ceil(total / COLD_DOCUMENT_PAIR_PAGE_BYTES) > COLD_DOCUMENT_PAIR_MAXIMUM_PAGES)
-      throw new Error("cold document pair: invalid capacity");
-    const fields2 = lease.fields(), checkpoint2 = fields2.checkpoint;
-    if (fields2.browserActor.kind !== "closed-browser-actor" || !checkpoint2 || checkpoint2.descriptorDigestV1 !== fields2.descriptorDigestV1 || checkpoint2.aggregateSha256 !== executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)) || fields2.descriptorDigestV1 !== executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)))
-      throw new Error("cold document pair: invalid lease");
-    this.transferGeneration = ++verifiedColdDocumentPairGeneration;
-    this.pageCount = Math.ceil(total / COLD_DOCUMENT_PAIR_PAGE_BYTES);
-    this.frontier = Object.freeze({
-      documentId: bootstrap.baseline_frontier.document_id,
-      headEditOrdinal: BigInt(bootstrap.baseline_frontier.head_edit_ordinal),
-      headEditId: bootstrap.baseline_frontier.head_edit_id,
-      lastCommitSeq: BigInt(bootstrap.baseline_frontier.last_commit_seq),
-      chainSha256: Uint8Array.from(bootstrap.baseline_frontier.chain_hash)
-    });
-    this.runtimeKey = state2.runtimeKey;
-    this.config = state2.config;
-    this.socket = state2.socket;
-    this.clientInstanceId = state2.openClientInstanceId;
-    this.lease = lease;
-    this.publishedPack = published.pack;
-    this.publishedSpr = published.spr;
-    this.descriptorSha256 = Uint8Array.from(bootstrap.descriptor_hash);
-    this.packSha256 = Uint8Array.from(bootstrap.pack_hash);
-    this.sprSha256 = Uint8Array.from(bootstrap.spr_hash);
-    this.aggregateSha256 = Uint8Array.from(bootstrap.aggregate_hash);
-    this.pack = Uint8Array.from(pair.pack);
-    this.spr = Uint8Array.from(pair.spr);
-    Object.freeze(this.frontier);
-  }
-  assertCurrent() {
-    const pack = this.pack, spr = this.spr;
-    if (!pack || !spr || this.state.closed || this.state.docAbort.signal.aborted || this.state.verifiedColdPair !== this || this.state.config !== this.config || this.state.runtimeKey !== this.runtimeKey || artifacts.get(this.runtimeKey) !== this.state || !this.linkSuspended && this.state.socket !== this.socket || this.state.openClientInstanceId !== this.clientInstanceId || this.state.executionTargetLease !== this.lease || !this.lease.live || this.state.currentPack !== this.publishedPack || this.state.currentSpr !== this.publishedSpr || !this.state.frontier || !this.applied && !equalFrontiers(this.state.frontier, {
-      document_id: this.frontier.documentId,
-      head_edit_ordinal: Number(this.frontier.headEditOrdinal),
-      head_edit_id: this.frontier.headEditId,
-      last_commit_seq: Number(this.frontier.lastCommitSeq),
-      chain_hash: Array.from(this.frontier.chainSha256)
-    }))
-      throw new Error("cold document pair: stale owner");
-    documentBrowserActorLease(this.state);
-  }
-  page(lifetime, pageIndex) {
-    this.assertCurrent();
-    const pack = this.pack, spr = this.spr;
-    if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= this.pageCount) throw new Error("cold document pair: invalid cursor");
-    const start = pageIndex * COLD_DOCUMENT_PAIR_PAGE_BYTES;
-    const end = Math.min(start + COLD_DOCUMENT_PAIR_PAGE_BYTES, pack.byteLength + spr.byteLength);
-    let bytes2;
-    if (end <= pack.byteLength) bytes2 = pack.slice(start, end);
-    else if (start >= pack.byteLength) bytes2 = spr.slice(start - pack.byteLength, end - pack.byteLength);
-    else {
-      bytes2 = new Uint8Array(end - start);
-      bytes2.set(pack.subarray(start), 0);
-      bytes2.set(spr.subarray(0, end - pack.byteLength), pack.byteLength - start);
-    }
-    return {
-      header: {
-        lifetime: { ...lifetime },
-        transferGeneration: this.transferGeneration,
-        descriptorSha256: Array.from(this.descriptorSha256),
-        baselineFrontier: {
-          documentId: this.frontier.documentId,
-          headEditOrdinal: this.frontier.headEditOrdinal,
-          headEditId: this.frontier.headEditId,
-          lastCommitSeq: this.frontier.lastCommitSeq,
-          chainSha256: Array.from(this.frontier.chainSha256)
-        },
-        packSha256: Array.from(this.packSha256),
-        sprSha256: Array.from(this.sprSha256),
-        aggregateSha256: Array.from(this.aggregateSha256),
-        packLength: BigInt(pack.byteLength),
-        sprLength: BigInt(spr.byteLength),
-        pageCount: this.pageCount
-      },
-      pageIndex,
-      bytes: bytes2
-    };
-  }
-  assertApplied(status, lifetime) {
-    this.assertCurrent();
-    if (status.kind !== "applied" || !actorInstanceLifetimeEquals(status.receipt.lifetime, lifetime) || status.receipt.transferGeneration !== this.transferGeneration || !coldDocumentPairFrontierEquals(status.receipt.baselineFrontier, this.frontier) || !equalByteArrays(status.receipt.aggregateSha256, this.aggregateSha256))
-      throw new Error("cold document pair: invalid applied receipt");
-    this.applied = true;
-  }
-  /** 🔌️ Keeps an APPLIED pair owned across a short link loss: the frontier already advances with live frames, so only
-   * the socket identity is released until {@link resumeLink} binds the next socket. An unapplied pair never suspends. */
-  suspendLink() {
-    if (!this.applied || this.pack === null) return false;
-    this.linkSuspended = true;
-    this.socket = null;
-    return true;
-  }
-  /** 🔌️ Binds the socket whose `Session` re-admitted the same hub actor after {@link suspendLink}. */
-  resumeLink(socket) {
-    if (!this.linkSuspended) throw new Error("cold document pair: link not suspended");
-    this.linkSuspended = false;
-    this.socket = socket;
-  }
-  drop() {
-    this.pack?.fill(0);
-    this.spr?.fill(0);
-    this.pack = null;
-    this.spr = null;
-  }
-}
-function emitBootstrapProgress(state2, progress2) {
-  const previous = state2.artifactBootstrapProgress.at(-1);
-  if (previous && (progress2.receivedBytes < previous.receivedBytes || progress2.receivedChunks < previous.receivedChunks)) throw new Error("artifact bootstrap progress regressed");
-  state2.artifactBootstrapProgress.push(progress2);
-  const scope2 = artifactScope(state2);
-  post({
-    kind: "artifact-bootstrap-progress",
-    documentId: state2.config.documentId,
-    clientInstanceId: state2.openClientInstanceId,
-    ...scope2 === void 0 ? {} : { scope: scope2 },
-    receivedBytes: progress2.receivedBytes,
-    totalBytes: progress2.totalBytes,
-    receivedChunks: progress2.receivedChunks,
-    totalChunks: progress2.totalChunks
-  });
-}
-function captureArtifactBootstrapOwner(state2) {
-  const config = state2.config, runtimeKey = state2.runtimeKey, socket = state2.socket, client = state2.openClientInstanceId;
-  const attempt = state2.executionTargetOpen, lease = state2.executionTargetLease, schema2 = config.schema, documentId = config.documentId;
-  const binding = hubBinding(config), spaceId = binding?.spaceId, origin = binding?.baseUrl, surface = binding?.requestedSurfaceId;
-  const installed = binding?.installedTarget === void 0 ? void 0 : structuredClone(binding.installedTarget);
-  const packSchemaHash = config.packSchemaHash?.slice(), folder = folderBinding(config)?.path, rebootstrapOwner = state2.artifactRebootstrapOwner;
-  const owner2 = {
-    assembler: null,
-    folderMirror: null,
-    deadlineMs: null,
-    deadlineTimer: null,
-    rebootstrapOwner,
-    socket,
-    assertCurrent() {
-      const current2 = hubBinding(state2.config);
-      if (state2.closed || state2.docAbort.signal.aborted || state2.artifactBootstrapOwner !== owner2 || state2.config !== config || state2.runtimeKey !== runtimeKey || artifacts.get(runtimeKey) !== state2 || state2.socket !== socket || state2.openClientInstanceId !== client || state2.executionTargetOpen !== attempt || state2.executionTargetLease !== lease || config.schema !== schema2 || config.documentId !== documentId || current2?.spaceId !== spaceId || current2?.baseUrl !== origin || current2?.requestedSurfaceId !== surface || folderBinding(config)?.path !== folder || (packSchemaHash === void 0 ? config.packSchemaHash !== void 0 : config.packSchemaHash === void 0 || !equalByteArrays(config.packSchemaHash, packSchemaHash)) || (installed === void 0 ? current2?.installedTarget !== void 0 : current2?.installedTarget === void 0 || !sameLeaseFieldsV1(current2.installedTarget, installed)) || owner2.assembler !== null && state2.artifactBootstrap !== owner2.assembler || rebootstrapOwner !== null && state2.artifactRebootstrapOwner !== rebootstrapOwner || lease !== null && !lease.live)
-        throw new Error("artifact bootstrap stale owner");
-    }
-  };
-  state2.artifactBootstrapOwner = owner2;
-  owner2.assertCurrent();
-  return owner2;
-}
-function captureArtifactRebootstrapOwner(state2) {
-  clearArtifactRebootstrapDeadline(state2, state2.artifactRebootstrapOwner);
-  const config = state2.config, runtimeKey = state2.runtimeKey, clientInstanceId = state2.openClientInstanceId, binding = hubBinding(config), spaceId = binding?.spaceId, baseUrl = binding?.baseUrl, deadlineMs = Date.now() + ARTIFACT_BOOTSTRAP_DEADLINE_MS;
-  let owner2;
-  const timer = setTimeout(() => {
-    if (state2.artifactRebootstrapOwner !== owner2 || state2.artifactRebootstrapDeadlineMs !== deadlineMs || state2.artifactRebootstrapDeadlineTimer !== timer)
-      return;
-    clearArtifactRebootstrapDeadline(state2, owner2);
-    rejectArtifactBootstrap(state2, new Error("artifact rebootstrap deadline exceeded"));
-  }, Math.max(0, deadlineMs - Date.now()));
-  owner2 = {
-    deadlineMs,
-    timer,
-    assertCurrent() {
-      const current2 = hubBinding(state2.config);
-      if (state2.closed || state2.docAbort.signal.aborted || state2.artifactRebootstrapOwner !== owner2 || state2.artifactRebootstrapDeadlineMs !== deadlineMs || state2.artifactRebootstrapDeadlineTimer !== timer || state2.config !== config || state2.runtimeKey !== runtimeKey || artifacts.get(runtimeKey) !== state2 || state2.openClientInstanceId !== clientInstanceId || current2?.spaceId !== spaceId || current2?.baseUrl !== baseUrl)
-        throw new Error("artifact rebootstrap stale owner");
-    }
-  };
-  state2.artifactRebootstrapOwner = owner2;
-  state2.artifactRebootstrapDeadlineMs = deadlineMs;
-  state2.artifactRebootstrapDeadlineTimer = timer;
-  state2.artifactRebootstrapRequired = true;
-  owner2.assertCurrent();
-  return owner2;
-}
-function armArtifactBootstrapDeadline(state2, owner2, deadlineMs) {
-  if (owner2.deadlineTimer !== null || state2.artifactBootstrapDeadlineTimer !== null) throw new Error("artifact bootstrap deadline already armed");
-  owner2.deadlineMs = deadlineMs;
-  state2.artifactBootstrapDeadlineMs = deadlineMs;
-  const timer = setTimeout(() => {
-    if (state2.artifactBootstrapOwner !== owner2 || state2.artifactBootstrap !== owner2.assembler || state2.artifactBootstrapDeadlineMs !== deadlineMs || state2.artifactBootstrapDeadlineTimer !== timer || owner2.deadlineMs !== deadlineMs || owner2.deadlineTimer !== timer)
-      return;
-    owner2.deadlineTimer = null;
-    state2.artifactBootstrapDeadlineTimer = null;
-    rejectArtifactBootstrap(state2, new Error("artifact bootstrap deadline exceeded"), owner2);
-  }, Math.max(0, deadlineMs - Date.now()));
-  owner2.deadlineTimer = timer;
-  state2.artifactBootstrapDeadlineTimer = timer;
-}
-function bootstrapControl(state2, owner2 = state2.artifactBootstrapOwner) {
-  const cancelled = () => {
-    if (state2.closed || state2.docAbort.signal.aborted) return true;
-    try {
-      owner2?.assertCurrent();
-      return false;
-    } catch {
-      return true;
-    }
-  };
-  return {
-    isCancelled: cancelled,
-    nowMs: () => Date.now(),
-    onProgress: (progress2) => {
-      if (!cancelled()) emitBootstrapProgress(state2, progress2);
-    }
-  };
-}
-function rejectArtifactBootstrap(state2, error2, owner2 = state2.artifactBootstrapOwner) {
-  if (owner2 && (state2.artifactBootstrapOwner !== owner2 || state2.artifactBootstrap !== owner2.assembler || state2.socket !== owner2.socket)) {
-    owner2.assembler?.abort();
-    if (state2.artifactBootstrapOwner === owner2 && state2.artifactBootstrap === owner2.assembler) abortArtifactBootstrap(state2);
-    if (state2.socket !== owner2.socket) owner2.socket?.close();
-    return;
-  }
-  const rebootstrapOwner = owner2?.rebootstrapOwner ?? state2.artifactRebootstrapOwner;
-  if (rebootstrapOwner !== null && state2.artifactRebootstrapOwner === rebootstrapOwner) clearArtifactRebootstrapDeadline(state2, rebootstrapOwner);
-  const failure2 = artifactBootstrapFailure(state2, error2);
-  const socket = owner2 ? owner2.socket : state2.socket;
-  abortArtifactBootstrap(state2);
-  post(failure2);
-  socket?.close();
-}
-async function requireArtifactRebootstrap(state2) {
-  state2.remoteFoldedOverLocal = false;
-  const owner2 = captureArtifactRebootstrapOwner(state2);
-  requeuePendingBatches(state2);
-  documentServices.documentRebootstrapped({ state: state2 });
-  await retireCurrentFolderCanonicalBootstrapMirror(state2);
-  if (state2.artifactRebootstrapOwner !== owner2) return;
-  owner2.assertCurrent();
-  abortArtifactBootstrap(state2);
-  dropVerifiedColdDocumentPair(state2);
-  forgetMountedDocument(state2);
-  setRemote(state2, { kind: "connecting" });
-  const scope2 = artifactScope(state2);
-  post({ kind: "artifact-rebootstrap-required", documentId: state2.config.documentId, clientInstanceId: state2.openClientInstanceId, ...scope2 === void 0 ? {} : { scope: scope2 }, message: "rebootstrap-required", retryable: true });
-  state2.socket?.close();
-}
-function validateArtifactBootstrapIdentity(state2, bootstrap, serverFrontier) {
-  if (bootstrap.artifact_schema !== state2.config.schema) throw new Error("artifact bootstrap schema mismatch");
-  if (bootstrap.baseline_frontier.document_id !== state2.config.documentId || bootstrap.required_tail_frontier.document_id !== state2.config.documentId || serverFrontier.document_id !== state2.config.documentId)
-    throw new Error("artifact bootstrap document mismatch");
-  const packSchemaHash = state2.config.packSchemaHash;
-  const configuredPackSchemaHash = packSchemaHash !== void 0 && packSchemaHash !== null && packSchemaHash.some((byte) => byte !== 0);
-  if (bootstrap.pack_schema_hash.length !== 32 || bootstrap.pack_schema_hash.every((byte) => byte === 0)) throw new Error("artifact bootstrap pack schema mismatch");
-  if (configuredPackSchemaHash && (packSchemaHash.length !== 32 || !equalByteArrays(bootstrap.pack_schema_hash, packSchemaHash))) throw new Error("artifact bootstrap pack schema mismatch");
-  if (!configuredPackSchemaHash && state2.executionTargetLease === null) throw new Error("artifact bootstrap pack schema unauthenticated");
-  if (!equalFrontiers(bootstrap.required_tail_frontier, serverFrontier)) throw new Error("artifact bootstrap required tail does not match welcome frontier");
-  const lease = state2.executionTargetLease;
-  if (lease) {
-    const fields2 = lease.fields(), checkpoint2 = fields2.checkpoint, binding = hubBinding(state2.config);
-    if (!binding || fields2.scope.spaceId !== binding.spaceId || fields2.scope.documentId !== state2.config.documentId || lease.hubOrigin !== binding.baseUrl.replace(/\/+$/u, "") || fields2.descriptorDigestV1 !== executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)) || fields2.artifact.kind !== bootstrap.artifact_kind || fields2.artifact.schema !== bootstrap.artifact_schema || fields2.artifact.packSchemaHash !== executionTargetHex(new Uint8Array(bootstrap.pack_schema_hash)) || !checkpoint2 || checkpoint2.descriptorDigestV1 !== fields2.descriptorDigestV1 || checkpoint2.aggregateSha256 !== executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)))
-      throw new Error("artifact bootstrap execution-target checkpoint mismatch");
-    const frontier2 = checkpoint2.baselineFrontier;
-    if (!equalFrontiers(bootstrap.baseline_frontier, { document_id: frontier2.documentId, head_edit_ordinal: frontier2.headEditOrdinal, head_edit_id: frontier2.headEditId, last_commit_seq: frontier2.lastCommitSeq, chain_hash: frontier2.chainHash }))
-      throw new Error("artifact bootstrap execution-target frontier mismatch");
-    if (lease.browserActorGrant()) lease.assertBrowserActorCurrent();
-  }
-}
-async function installArtifactBootstrap(state2, owner2, done) {
-  const assembler = owner2.assembler;
-  if (!assembler) throw new Error("artifact bootstrap missing assembler");
-  const previousPack = state2.currentPack, previousSpr = state2.currentSpr, previousFrontier = state2.frontier;
-  let pair;
-  let publishedPack = null, publishedSpr = null, coldOwner = null;
-  try {
-    owner2.assertCurrent();
-    pair = await assembler.finish(done, bootstrapControl(state2, owner2));
-    owner2.assertCurrent();
-    const folder = folderBinding(state2.config);
-    if (folder) {
-      const mirror = owner2.folderMirror;
-      if (!mirror) throw new Error("folder canonical bootstrap reservation missing");
-      try {
-        await stageFolderCanonicalBootstrapMirror(state2, mirror, pair.pack, pair.spr);
-        owner2.assertCurrent();
-        await publishFolderCanonicalBootstrapMirror(state2, mirror);
-        owner2.assertCurrent();
-        state2.canonicalFolderMirror = mirror;
-      } catch (error2) {
-        await retireFolderCanonicalBootstrapMirror(mirror);
-        if (owner2.folderMirror === mirror) owner2.folderMirror = null;
-        throw error2;
-      }
-    }
-    publishedPack = Uint8Array.from(pair.pack);
-    publishedSpr = Uint8Array.from(pair.spr);
-    state2.currentPack = publishedPack;
-    state2.currentSpr = publishedSpr;
-    state2.frontier = assembler.bootstrap.baseline_frontier;
-    const lease = state2.executionTargetLease;
-    if (lease?.fields().browserActor.kind === "closed-browser-actor") {
-      coldOwner = new VerifiedColdDocumentPair(verifiedColdDocumentPairMintToken, state2, lease, assembler.bootstrap, pair, { pack: publishedPack, spr: publishedSpr });
-      state2.verifiedColdPair = coldOwner;
-      coldOwner.assertCurrent();
-      const reservation = state2.browserActorReservation;
-      if (reservation === null) throw new Error("artifact bootstrap missing browser actor reservation");
-      const unsent = [...state2.outbox.length === 0 ? [] : [documentBackboneMessageFromDomain(state2, state2.outbox)], ...atomicHubBackbone(state2)];
-      const retainedBackbone = [...localOnlyBackboneWithin(state2, [...reservation.retainedBeforeBinding(), ...unsent]), ...unsent];
-      await reservation.installColdPair(coldOwner, retainedBackbone);
-      owner2.assertCurrent();
-      coldOwner.assertCurrent();
-    }
-    if (coldOwner === null) {
-      const archive = encodeDocumentArchiveBytes({ parent_pack: pair.pack, parent_spr: pair.spr, members: [] });
-      emitEvent(state2, { kind: "documentArchiveReplaced", archive });
-    }
-    owner2.assertCurrent();
-    if (coldOwner === null) emitLocalOnly(state2);
-    if (state2.outbox.length > 0 && coldOwner === null) {
-      emitMutationEvent(state2, [...state2.outbox]);
-      owner2.assertCurrent();
-    }
-    if (coldOwner === null) for (const message of atomicHubBackbone(state2)) emitEvent(state2, { kind: "documentBackbone", message });
-    if (owner2.rebootstrapOwner !== null) {
-      owner2.rebootstrapOwner.assertCurrent();
-      clearArtifactRebootstrapDeadline(state2, owner2.rebootstrapOwner);
-    }
-    state2.artifactRebootstrapRequired = false;
-    clearArtifactBootstrapDeadline(state2, owner2);
-    state2.artifactBootstrap = null;
-    state2.artifactBootstrapOwner = null;
-    finishCatchupIfReady(state2);
-  } catch (error2) {
-    if (state2.verifiedColdPair === coldOwner) dropVerifiedColdDocumentPair(state2);
-    if (state2.currentPack === publishedPack) {
-      publishedPack?.fill(0);
-      state2.currentPack = previousPack;
-    }
-    if (state2.currentSpr === publishedSpr) {
-      publishedSpr?.fill(0);
-      state2.currentSpr = previousSpr;
-    }
-    if (state2.currentPack === previousPack && state2.currentSpr === previousSpr) state2.frontier = previousFrontier;
-    throw error2;
-  } finally {
-    pair?.pack.fill(0);
-    pair?.spr.fill(0);
-  }
-}
-const CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS = 3e4;
-class CanonicalCheckpointPairUnavailableV1 extends Error {
-  transient;
-  status;
-  constructor(status, detail = "status") {
-    super(`canonical checkpoint pair: unavailable (${detail} ${status})`);
-    this.status = status;
-    this.transient = detail === "status" && CANONICAL_CHECKPOINT_PAIR_TRANSIENT_STATUSES.has(status);
-  }
-}
-const CANONICAL_CHECKPOINT_PAIR_TRANSIENT_STATUSES = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504]);
-function canonicalCheckpointPairRetryable(error2) {
-  return error2 instanceof CanonicalCheckpointPairUnavailableV1 && error2.transient || error2 instanceof Error && error2.message === "hub session unreachable";
-}
-async function seedColdPairFromCanonicalCheckpoint(state2, resumeToken) {
-  const binding = hubBinding(state2.config);
-  const lease = state2.executionTargetLease;
-  if (binding === null || lease === null || !lease.live) return false;
-  const fields2 = lease.fields();
-  if (fields2.browserActor.kind !== "closed-browser-actor" || state2.currentPack !== null || state2.verifiedColdPair !== null) return false;
-  const checkpoint2 = fields2.checkpoint;
-  const path = `/spaces/${encodeURIComponent(binding.spaceId)}/documents/${encodeURIComponent(state2.config.documentId)}/active-checkpoint/pair`;
-  if (!/^\/spaces\/[^/?#]+\/documents\/[^/?#]+\/active-checkpoint\/pair$/u.test(path)) throw new Error("canonical checkpoint pair: operation denied");
-  const assertCurrent2 = () => {
-    if (state2.executionTargetLease !== lease || !lease.live) throw new Error("canonical checkpoint pair: lease retired");
-  };
-  emitExecutionTargetStatus(state2, binding, "verifying", { stage: "canonical-pair", completedBytes: 0, totalBytes: 0 });
-  const response = await hubSessionFetch(
-    path,
-    { method: "GET", headers: { accept: CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1 } },
-    { timeoutMs: CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS, signal: lease.retirement, admit: () => state2.executionTargetLease === lease && lease.live }
-  );
-  if (!response.ok) throw new CanonicalCheckpointPairUnavailableV1(response.status);
-  if (response.headers.get("content-type") !== CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1) throw new CanonicalCheckpointPairUnavailableV1(response.status, "media type");
-  const control = { signal: lease.retirement, deadlineAtMs: Date.now() + CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS, assertCurrent: assertCurrent2 };
-  const body = await readBoundedExecutionTargetBody(
-    response,
-    null,
-    CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES,
-    control,
-    (completedBytes, totalBytes) => emitExecutionTargetStatus(state2, binding, "verifying", { stage: "canonical-pair", completedBytes, totalBytes })
-  );
-  assertCurrent2();
-  const pair = decodeCanonicalCheckpointPairV1(body);
-  admitCanonicalCheckpointPairV1(pair, { spaceId: binding.spaceId, documentId: state2.config.documentId }, admitCheckpointSelectionV1(checkpoint2));
-  const frontier2 = {
-    document_id: pair.baselineFrontier.documentId,
-    head_edit_ordinal: pair.baselineFrontier.headEditOrdinal,
-    head_edit_id: pair.baselineFrontier.headEditId,
-    last_commit_seq: pair.baselineFrontier.lastCommitSeq,
-    chain_hash: pair.baselineFrontier.chainHash
-  };
-  const bootstrap = {
-    format_version: 1,
-    descriptor_hash: pair.descriptorDigestV1,
-    artifact_schema: state2.config.schema,
-    artifact_kind: fields2.artifact.kind,
-    pack_schema_hash: Array.from({ length: 32 }, (_unused, index) => Number.parseInt(fields2.artifact.packSchemaHash.slice(index * 2, index * 2 + 2), 16)),
-    baseline_frontier: frontier2,
-    pack_hash: pair.pack.sha256,
-    spr_hash: pair.spr.sha256,
-    pack_length: pair.pack.byteLength,
-    spr_length: pair.spr.byteLength,
-    chunk_count: 0,
-    aggregate_hash: pair.aggregateSha256,
-    required_tail_frontier: frontier2,
-    inline: { pack: Array.from(pair.packBytes), spr: Array.from(pair.sprBytes) }
-  };
-  pair.packBytes.fill(0);
-  pair.sprBytes.fill(0);
-  await startArtifactBootstrap(state2, bootstrap, resumeToken, frontier2);
-  return true;
-}
-async function startArtifactBootstrap(state2, bootstrap, resumeToken, serverFrontier) {
-  abortArtifactBootstrap(state2);
-  dropVerifiedColdDocumentPair(state2);
-  state2.artifactBootstrapProgress = [];
-  validateArtifactBootstrapIdentity(state2, bootstrap, serverFrontier);
-  const owner2 = captureArtifactBootstrapOwner(state2);
-  let assembler;
-  try {
-    state2.pendingResumeToken = resumeToken;
-    state2.requiredTailFrontier = bootstrap.required_tail_frontier;
-    const deadlineMs = Date.now() + ARTIFACT_BOOTSTRAP_DEADLINE_MS;
-    assembler = new ArtifactBootstrapAssembler(bootstrap, bootstrap.descriptor_hash, DEFAULT_ARTIFACT_BOOTSTRAP_LIMITS, deadlineMs, bootstrapControl(state2, owner2));
-    owner2.assertCurrent();
-    owner2.assembler = assembler;
-    state2.artifactBootstrap = assembler;
-    armArtifactBootstrapDeadline(state2, owner2, deadlineMs);
-    const folder = folderBinding(state2.config);
-    if (folder) {
-      owner2.folderMirror = await reserveFolderCanonicalBootstrapMirror(state2, folder, bootstrap);
-      owner2.assertCurrent();
-    }
-    if (bootstrap.inline !== null) await installArtifactBootstrap(state2, owner2, null);
-  } catch (error2) {
-    assembler?.abort();
-    rejectArtifactBootstrap(state2, error2, owner2);
-  }
-}
-function sendWireFrame(state2, frame2, lane) {
-  if (state2.socket?.readyState === WebSocket.OPEN) state2.socket.send(encodeClientFrame(frame2, lane));
-}
-function documentCatchingUpV1(facts) {
-  return !facts.bound || !facts.backboneReady || facts.bootstrap || facts.rebootstrap || facts.tail || !facts.coldApplied || facts.coldTransfer;
-}
-const HUB_TRANSIENT_REFUSAL_MIN_MS = 250;
-const HUB_TRANSIENT_REFUSAL_MAX_MS = 5e3;
-function resendAfterTransientRefusal(state2, sent) {
-  returnToOutboxFront(state2, sent);
-  const previous = state2.transientRefusal;
-  if (previous?.timer != null) clearTimeout(previous.timer);
-  const backoffMs = Math.min(HUB_TRANSIENT_REFUSAL_MAX_MS, Math.max(HUB_TRANSIENT_REFUSAL_MIN_MS, (previous?.backoffMs ?? 0) * 2));
-  const refusal2 = { timer: null, backoffMs, batchLimit: Math.max(1, Math.ceil(sent.length / 2)) };
-  refusal2.timer = setTimeout(() => {
-    refusal2.timer = null;
-    if (state2.transientRefusal === refusal2) flushMutationsToHubIfReady(state2);
-  }, backoffMs / 2 + Math.random() * (backoffMs / 2));
-  state2.transientRefusal = refusal2;
-  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-}
-function relayMutationsToHub(state2, envelopes) {
-  if (envelopes.length === 0) return;
-  if (state2.executionTargetLease !== null && state2.executionTargetLease.live && !state2.executionTargetLease.fields().grant.write) {
-    releaseDocumentBackboneOwnership(state2, envelopes);
-    const refusedIds = new Set(envelopes.map((envelope) => envelope.id));
-    state2.pendingMutations = state2.pendingMutations.filter((envelope) => !refusedIds.has(envelope.id));
-    state2.outbox = state2.outbox.filter((envelope) => !refusedIds.has(envelope.id));
-    setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-    rejectReadOnlyExecutionTarget(state2, envelopes);
-    return;
-  }
-  queueOutbox(state2, withholdUnshareable(state2, envelopes));
-  flushMutationsToHubIfReady(state2);
-}
-async function applyAckCorrection(state2, withdrawn, replacement) {
-  if (withdrawn.length === 0) return;
-  const retraction = encodeBackboneMessage({ kind: "retract", mutationIds: [...withdrawn] }), reservation = state2.browserActorReservation;
-  if (reservation !== null) {
-    if (replacement !== null) {
-      await requireArtifactRebootstrap(state2);
-      return;
-    }
-    try {
-      await reservation.receiveBackbone(retraction);
-    } catch (error2) {
-      console.error("[backbone-worker] the browser actor child refused a retraction; reopening from the last confirmed state", state2.config.documentId, error2);
-      requestDocumentActorRecoveryV1(state2, "inbound-frame");
-    }
-    return;
-  }
-  if (hubBinding(state2.config)) emitEvent(state2, { kind: "documentBackbone", message: retraction });
-  if (replacement !== null) emitMutationEvent(state2, [replacement]);
-}
-function queuedDependents(state2, refused) {
-  const gone = new Set(refused);
-  const dependents = /* @__PURE__ */ new Set();
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const envelope of state2.outbox) {
-      const exact2 = state2.exactLocalEnvelopes.get(envelope)?.envelope;
-      if (dependents.has(envelope) || !(exact2?.dependencies ?? envelope.deps ?? []).some((dependency) => gone.has(dependency))) continue;
-      dependents.add(envelope);
-      gone.add(exact2?.mutation_id ?? envelope.id);
-      grew = true;
-    }
-  }
-  return state2.outbox.filter((envelope) => dependents.has(envelope));
-}
-async function handleAck(state2, batchId, stages) {
-  for (const stage of stages) {
-    if (typeof stage !== "object" || !("Applied" in stage)) continue;
-    const sent = state2.pendingBatches.get(batchId);
-    state2.pendingBatches.delete(batchId);
-    if (!sent) continue;
-    const outcome = stage.Applied.outcome;
-    if (typeof outcome === "object" && "Rejected" in outcome && hubTransientApplyRefusalV1(outcome.Rejected.messages)) {
-      resendAfterTransientRefusal(state2, sent);
-      continue;
-    }
-    if (typeof outcome === "object" && "Rejected" in outcome && refusedForMissingBlobs(outcome.Rejected.messages)) {
-      forgetHeldImages(state2, sent);
-      returnToOutboxFront(state2, sent);
-      continue;
-    }
-    noteImagesAccepted(state2);
-    const withdrawn = outcome === "Accepted" ? [] : [...refusedBatchWithdrawal(state2, sent)];
-    const dependents = queuedDependents(state2, withdrawn);
-    withdrawn.push(...refusedBatchWithdrawal(state2, dependents));
-    const settled = [...sent, ...dependents];
-    state2.outbox = state2.outbox.filter((envelope) => !dependents.includes(envelope));
-    releaseDocumentBackboneOwnership(state2, settled);
-    const settledIds = new Set(settled.map((envelope) => envelope.id));
-    state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settledIds.has(envelope.id));
-    let ackOutcome;
-    let reorder = false;
-    if (outcome === "Accepted") {
-      if (state2.transientRefusal?.timer != null) clearTimeout(state2.transientRefusal.timer);
-      state2.transientRefusal = null;
-      ackOutcome = { kind: "accepted" };
-      reorder = state2.remoteFoldedOverLocal && state2.pendingMutations.length === 0 && documentAwaitsBrowserActor(state2);
-    } else if ("Transformed" in outcome) {
-      await applyAckCorrection(state2, withdrawn, fromWireEnvelope(outcome.Transformed.envelope));
-      ackOutcome = { kind: "transformed" };
-    } else {
-      await applyAckCorrection(state2, withdrawn, null);
-      ackOutcome = hubCommandRejectionV1(outcome.Rejected);
-    }
-    setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-    emitEvent(state2, { kind: "commandOutcome", batchId, outcome: ackOutcome });
-    if (reorder) await requireArtifactRebootstrap(state2);
-  }
-  flushMutationsToHubIfReady(state2);
-}
-function settleCommittedEnvelopes(state2, committedIds) {
-  const committed = new Set(committedIds);
-  const settled = /* @__PURE__ */ new Set();
-  const keep = (envelope) => {
-    if (!committed.has(state2.exactLocalEnvelopes.get(envelope)?.envelope.mutation_id ?? envelope.id)) return true;
-    settled.add(envelope);
-    return false;
-  };
-  state2.outbox = state2.outbox.filter(keep);
-  for (const [batchId, batch] of [...state2.pendingBatches]) {
-    const kept = batch.filter(keep);
-    if (kept.length === 0) state2.pendingBatches.delete(batchId);
-    else state2.pendingBatches.set(batchId, kept);
-  }
-  for (const row of takeCommittedAtomicHubRows(state2, committed)) settled.add(row);
-  if (settled.size === 0) return;
-  releaseDocumentBackboneOwnership(state2, [...settled]);
-  state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settled.has(envelope));
-  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
-  flushMutationsToHubIfReady(state2);
-}
 const PAYLOAD_RETRY_MIN_MS = 500;
 const PAYLOAD_RETRY_MAX_MS = 1e4;
 const FINAL_STATUSES = [400, 403, 413];
@@ -13747,11 +12163,20 @@ async function restoreReferencedBatch(store2, rows, held, control) {
   if (blobs === void 0) return void 0;
   return rows.map((row) => held(row.mutation_id) ? row : restorePayloads(row, blobs));
 }
-const PAYLOAD_REQUEST_TIMEOUT_MS = 3e4;
-function spaceStore(state2) {
+let transport;
+function bindHubPayloadTransportV1(owner2) {
+  if (transport) throw new Error("payload transfer: document transport already bound");
+  if (typeof owner2?.request !== "function" || typeof owner2.reject !== "function") throw new Error("payload transfer: invalid document transport");
+  transport = Object.freeze({ request: owner2.request, reject: owner2.reject });
+}
+function requireHubPayloadTransportV1() {
+  if (!transport) throw new Error("payload transfer: document transport has no owner");
+  return transport;
+}
+function spaceStore(state2, owner2) {
   const binding = hubBinding(state2.config);
   if (binding === null) throw new Error("payload transfer: document has no space");
-  return hubPayloadStore(binding.spaceId, (path, init) => hubSessionFetch(path, init, { timeoutMs: PAYLOAD_REQUEST_TIMEOUT_MS, signal: state2.docAbort.signal }));
+  return hubPayloadStore(binding.spaceId, (path, init) => owner2.request(state2, path, init));
 }
 const paused = /* @__PURE__ */ new WeakSet();
 function setPayloadTransferPaused(state2, stopped) {
@@ -13778,22 +12203,23 @@ function submitHubBatch(state2, batchId, wire, encodedBytes) {
     if (state2.socket === socket && socket?.readyState === WebSocket.OPEN) socket.send(encodeClientCommandsFrameExact(batchId, envelopes, "command"));
   };
   if (blobs.size === 0) return send2();
+  const owner2 = requireHubPayloadTransportV1();
   const current2 = () => state2.socket === socket && state2.pendingBatches.get(batchId) === pending2;
-  void uploadPayloads(spaceStore(state2), blobs, linkControl(state2, "upload", current2)).then(
+  void uploadPayloads(spaceStore(state2, owner2), blobs, linkControl(state2, "upload", current2)).then(
     (stored) => {
-      if (stored) send2();
+      if (stored && current2()) send2();
       else abandoned(state2);
     },
     (error2) => {
       abandoned(state2);
-      if (current2()) void handleAck(state2, batchId, [{ Applied: { outcome: { Rejected: { reason: String(error2), messages: [] } } } }]);
+      if (current2()) owner2.reject(state2, batchId, error2);
     }
   );
 }
 async function restoreServerBatch(state2, envelopes, batch) {
   if (!envelopes.some((row) => row.diff.schema.startsWith(REFERENCED_PAYLOAD_SCHEMA_PREFIX) || row.inverse.schema.startsWith(REFERENCED_PAYLOAD_SCHEMA_PREFIX))) return batch;
   const socket = state2.socket;
-  const rows = await restoreReferencedBatch(spaceStore(state2), decodeDocumentBackboneEnvelopeBatchExact(batch), (id2) => state2.ingestedMutationIds.has(id2), linkControl(state2, "fetch", () => state2.socket === socket));
+  const rows = await restoreReferencedBatch(spaceStore(state2, requireHubPayloadTransportV1()), decodeDocumentBackboneEnvelopeBatchExact(batch), (id2) => state2.ingestedMutationIds.has(id2), linkControl(state2, "fetch", () => state2.socket === socket));
   if (rows === void 0) abandoned(state2);
   return rows && encodeDocumentBackboneEnvelopeBatchExact(rows);
 }
@@ -13917,11 +12343,6 @@ function releaseDocumentBackboneOwnership(state2, envelopes) {
 function refusedBatchWithdrawal(state2, sent) {
   return sent.map((envelope) => state2.exactLocalEnvelopes.get(envelope)?.envelope.mutation_id ?? envelope.id);
 }
-function equalByteArrays(left, right) {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false;
-  return true;
-}
 function equalFrontiers(left, right) {
   return left.document_id === right.document_id && left.head_edit_ordinal === right.head_edit_ordinal && left.head_edit_id === right.head_edit_id && left.last_commit_seq === right.last_commit_seq && equalByteArrays(left.chain_hash, right.chain_hash);
 }
@@ -13950,7 +12371,7 @@ function withholdUnshareable(state2, envelopes) {
   if (held.length === 0) return envelopes;
   const writer = durableWriters.get(state2);
   writer?.append(stored.map((exact2) => ({ id: exact2.mutation_id, dependencies: exact2.dependencies, payload: { exact: exact2, localOnly: true } })));
-  if (writer !== void 0 && folderBinding(state2.config) === null) {
+  if (writer !== void 0 && archiveBinding(state2.config) === null) {
     const stays = new Set(held);
     state2.pendingMutations = state2.pendingMutations.filter((envelope) => !stays.has(envelope));
   }
@@ -14102,15 +12523,15 @@ function renderSurfaceTextV1(value) {
   return typeof value === "string" && value.length > 0 && new TextEncoder().encode(value).byteLength <= 256 && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 function verifiedWindowSurfacesV1(windowKinds) {
-  const keys = /* @__PURE__ */ new Set();
+  const keys2 = /* @__PURE__ */ new Set();
   return Object.freeze(windowKinds.map((window) => {
-    if (!renderSurfaceTextV1(window.id) || !renderSurfaceTextV1(window.bodyKey) || keys.has(window.id) || keys.size === BROWSER_ACTOR_UI_PATCH_SURFACE_MAXIMUM) throw new Error("document execution target: descriptor mismatch");
-    keys.add(window.id);
+    if (!renderSurfaceTextV1(window.id) || !renderSurfaceTextV1(window.bodyKey) || keys2.has(window.id) || keys2.size === BROWSER_ACTOR_UI_PATCH_SURFACE_MAXIMUM) throw new Error("document execution target: descriptor mismatch");
+    keys2.add(window.id);
     return Object.freeze({ key: window.id, bodyKey: window.bodyKey });
   }));
 }
 function verifiedPanelSurfacesV1(tabs, windows) {
-  const panels = [], keys = new Set(windows.map(({ key: key2 }) => key2));
+  const panels = [], keys2 = new Set(windows.map(({ key: key2 }) => key2));
   const visit = (value, depth) => {
     if (value === void 0) return;
     if (!Array.isArray(value) || depth > 8) throw new Error("document execution target: descriptor mismatch");
@@ -14125,8 +12546,8 @@ function verifiedPanelSurfacesV1(tabs, windows) {
       const kind2 = tab.kind;
       const kindTag = kind2 !== null && typeof kind2 === "object" && !Array.isArray(kind2) ? kind2.kind : void 0;
       const key2 = typeof kindTag !== "string" ? void 0 : kindTag === "app" ? kind2.id : panelTabKindId({ kind: kindTag });
-      if (!renderSurfaceTextV1(key2) || !renderSurfaceTextV1(tab.bodyKey) || keys.has(key2) || keys.size === BROWSER_ACTOR_UI_PATCH_SURFACE_MAXIMUM) throw new Error("document execution target: descriptor mismatch");
-      keys.add(key2);
+      if (!renderSurfaceTextV1(key2) || !renderSurfaceTextV1(tab.bodyKey) || keys2.has(key2) || keys2.size === BROWSER_ACTOR_UI_PATCH_SURFACE_MAXIMUM) throw new Error("document execution target: descriptor mismatch");
+      keys2.add(key2);
       panels.push(Object.freeze({ key: key2, bodyKey: tab.bodyKey }));
     }
   };
@@ -14214,6 +12635,652 @@ function requestDocumentActorRecoveryV1(state2, cause2) {
   retireMountedDocumentChild(state2, "actor-lost");
   const socket = state2.socket;
   if (socket !== null && socket.readyState === WebSocket.OPEN) closeHubSocketV1(socket, "actorLost");
+}
+function finishCatchupIfReady(state2) {
+  if (!state2.requiredTailFrontier || !state2.frontier || !equalFrontiers(state2.frontier, state2.requiredTailFrontier)) return;
+  state2.requiredTailFrontier = null;
+  if (state2.pendingResumeToken !== null) state2.resumeToken = state2.pendingResumeToken;
+  state2.pendingResumeToken = null;
+  setRemote(state2, { kind: "live", peerCount: 0 });
+  flushMutationsToHubIfReady(state2);
+}
+const incoming$1 = /* @__PURE__ */ new WeakMap();
+function assertCurrent(state2, socket) {
+  if (state2.closed || artifacts.get(state2.runtimeKey) !== state2 || socket !== void 0 && state2.socket !== socket) {
+    throw new Error("atomic Hub group: retired document binding");
+  }
+}
+function outgoingSlot(state2) {
+  let slot = outgoing$1.get(state2);
+  if (!slot) {
+    slot = { assembly: null, queue: [], heldBytes: 0, heldMessages: 0, flight: null, retry: null, refused: false };
+    outgoing$1.set(state2, slot);
+  }
+  return slot;
+}
+async function relayAtomicHubPart(state2, item) {
+  assertCurrent(state2);
+  const actor = state2.actor;
+  if (!state2.hubActorReady || !actor || state2.executionTargetLease?.fields().grant.write !== true) throw new Error("atomic Hub group: write authority");
+  const scope2 = { documentId: state2.config.documentId, actor, generation: state2.openClientInstanceId };
+  const slot = outgoingSlot(state2);
+  slot.assembly ??= new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch);
+  if (state2.pendingDocumentBackboneMessages + 1 > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumMessages || state2.pendingDocumentBackboneBytes + item.message.length > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumBytes) {
+    throw new Error("atomic Hub group: outbox capacity");
+  }
+  slot.heldBytes += item.message.length;
+  slot.heldMessages += 1;
+  state2.pendingDocumentBackboneBytes += item.message.length;
+  state2.pendingDocumentBackboneMessages += 1;
+  const sealed = await slot.assembly.admit(scope2, item.part);
+  assertCurrent(state2);
+  if (!sealed) return [];
+  if (state2.pendingMutations.length + sealed.envelopes.length > PENDING_MUTATIONS_QUEUE_LIMIT) throw new Error("atomic Hub group: mutation queue capacity");
+  const edit2 = admitAtomicEdit(state2, sealed.editId, sealed.envelopes, sealed.parts, slot.heldBytes, slot.heldMessages);
+  slot.heldBytes = 0;
+  slot.heldMessages = 0;
+  slot.queue.push(edit2);
+  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+  flushMutationsToHubIfReady(state2);
+  return edit2.rows;
+}
+function restoreAtomicHubEdit(state2, edit2) {
+  const slot = outgoingSlot(state2);
+  if (slot.queue.some((held) => held.editId === edit2.editId)) return false;
+  slot.queue.push(edit2);
+  return true;
+}
+function atomicHubBackbone(state2) {
+  return outgoing$1.get(state2)?.queue.flatMap(atomicEditBackbone) ?? [];
+}
+function discardAtomicHubEdits(state2) {
+  const slot = outgoing$1.get(state2);
+  if (!slot) return;
+  if (slot.retry !== null) clearTimeout(slot.retry);
+  slot.retry = null;
+  slot.flight = null;
+  slot.queue.length = 0;
+}
+function retireAtomicHubSocket(state2, socket, reason = "") {
+  incoming$1.get(socket)?.assembly.retire();
+  incoming$1.delete(socket);
+  const slot = outgoing$1.get(state2);
+  if (slot?.flight?.socket !== socket) return;
+  slot.flight = null;
+  if (!reason.startsWith("invalid-atomic-document")) return;
+  slot.refused = true;
+  setStatus(state2, { writeFailure: { code: "hub-rejected" } });
+}
+function retireAtomicHubDocument(state2) {
+  if (state2.socket) retireAtomicHubSocket(state2, state2.socket);
+  const slot = outgoing$1.get(state2);
+  if (!slot) return;
+  slot.assembly?.retire();
+  if (slot.retry !== null) clearTimeout(slot.retry);
+  outgoing$1.delete(state2);
+  state2.pendingDocumentBackboneBytes -= slot.heldBytes;
+  state2.pendingDocumentBackboneMessages -= slot.heldMessages;
+}
+function atomicHubAckDispositionV1(stages) {
+  const applied = stages.filter((stage2) => typeof stage2 !== "string" && "Applied" in stage2);
+  if (applied.length !== 1) return "pending";
+  const stage = applied[0];
+  if (!stage || typeof stage === "string" || !("Applied" in stage)) return "pending";
+  return stage.Applied.outcome === "Accepted" ? stages.includes("Persisted") ? "accepted" : "pending" : "rejected";
+}
+function acknowledgeAtomicHubGroup(state2, id2, stages) {
+  const slot = outgoing$1.get(state2);
+  if (!slot || slot.flight?.id !== id2 || slot.flight.socket !== state2.socket) return false;
+  if (atomicHubAckDispositionV1(stages) === "pending") return true;
+  const applied = stages.find((stage) => typeof stage !== "string" && "Applied" in stage);
+  if (applied === void 0 || typeof applied === "string" || !("Applied" in applied)) return true;
+  const report = applied.Applied.outcome;
+  const rejected = typeof report === "object" && "Rejected" in report ? report.Rejected : null;
+  slot.flight = null;
+  const lacksBlobs = rejected !== null && refusedForMissingBlobs(rejected.messages);
+  if (lacksBlobs) forgetHeldImages(state2, slot.queue[0].rows);
+  if (rejected && (lacksBlobs || hubTransientApplyRefusalV1(rejected.messages))) {
+    slot.retry = setTimeout(() => {
+      slot.retry = null;
+      flushMutationsToHubIfReady(state2);
+    }, 500);
+    return true;
+  }
+  const settled2 = new Set(slot.queue.shift().rows);
+  releaseDocumentBackboneOwnership(state2, [...settled2]);
+  state2.pendingMutations = state2.pendingMutations.filter((row) => !settled2.has(row));
+  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+  if (report !== "Accepted") {
+    if (rejected) emitEvent(state2, { kind: "commandOutcome", batchId: id2, outcome: hubCommandRejectionV1(rejected) });
+    requestDocumentActorRecoveryV1(state2, "inbound-frame");
+  } else {
+    emitEvent(state2, { kind: "commandOutcome", batchId: id2, outcome: { kind: "accepted" } });
+  }
+  return true;
+}
+async function deliverAtomicHubPacket(state2, socket, bytes2) {
+  const packet = decodeServerAtomicDocumentPart(bytes2);
+  if (!packet) return false;
+  assertCurrent(state2, socket);
+  if (state2.artifactBootstrap || state2.artifactRebootstrapRequired) throw new Error("atomic Hub group: bootstrap frontier");
+  const scope2 = { documentId: state2.config.documentId, actor: state2.pendingSocketActorId ?? state2.actor, generation: state2.openClientInstanceId };
+  let slot = incoming$1.get(socket);
+  try {
+    if (!slot) {
+      slot = { assembly: new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch, true), frontier: null, nextOrdinal: 0 };
+      incoming$1.set(socket, slot);
+    }
+    if (atomicBackbonePart(packet.part)?.ordinal !== slot.nextOrdinal++) throw new Error("atomic Hub group: physical order");
+    if (packet.frontier.length !== 0) {
+      const { lane, frame: frame2 } = decodeServerFrame(packet.frontier);
+      if (lane !== "command" || typeof frame2 !== "object" || !("Ack" in frame2) || frame2.Ack.batch_id !== 0 || frame2.Ack.stages.length !== 0 || frame2.Ack.frontier.document_id !== scope2.documentId) {
+        throw new Error("atomic Hub group: frontier binding");
+      }
+      slot.frontier = frame2.Ack.frontier;
+    }
+    const sealed = await slot.assembly.admit(scope2, packet.part);
+    assertCurrent(state2, socket);
+    if (sealed === void 0) return true;
+    const frontier2 = slot.frontier;
+    if (frontier2?.head_edit_id !== sealed.editId) throw new Error("atomic Hub group: edit frontier");
+    incoming$1.delete(socket);
+    const committed = takeCommittedAtomicHubRows(state2, new Set(sealed.envelopes.map((row) => row.mutation_id)));
+    if (committed.length > 0) {
+      releaseDocumentBackboneOwnership(state2, committed);
+      state2.pendingMutations = state2.pendingMutations.filter((row) => !committed.includes(row));
+      setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+    }
+    const reservation = state2.browserActorReservation;
+    for (const envelopes of sealed.parts) {
+      assertCurrent(state2, socket);
+      const message = encodeBackboneMessage({ kind: "mutations", envelopes });
+      if (reservation) await reservation.receiveBackbone(message);
+      else if (documentAwaitsBrowserActor(state2)) retainBackboneBeforeBrowserActor(state2, message);
+      else emitEvent(state2, { kind: "documentBackbone", message });
+    }
+    assertCurrent(state2, socket);
+    if (state2.frontier === null || frontier2.last_commit_seq >= state2.frontier.last_commit_seq) state2.frontier = frontier2;
+    finishCatchupIfReady(state2);
+    return true;
+  } catch (error2) {
+    retireAtomicHubSocket(state2, socket);
+    closeHubSocketV1(socket, "actorMismatch");
+    throw error2;
+  }
+}
+const outgoing = /* @__PURE__ */ new WeakMap();
+const incoming = /* @__PURE__ */ new WeakMap();
+async function localAtomicDocumentFrames(state2, part, direction) {
+  const scope2 = { documentId: state2.config.documentId, actor: state2.config.actor, generation: state2.openClientInstanceId };
+  if (artifacts.get(state2.runtimeKey) !== state2) throw new Error("atomic backbone: retired document actor");
+  const slots = direction === "outgoing" ? outgoing : incoming;
+  let slot = slots.get(state2);
+  if (slot === void 0) {
+    slot = { assembly: new AtomicDocumentAssembly(scope2, decodeAtomicDocumentBackboneBatch), bytes: 0, messages: 0 };
+    slots.set(state2, slot);
+  }
+  if (direction === "outgoing") {
+    if (state2.pendingDocumentBackboneMessages + 1 > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumMessages || state2.pendingDocumentBackboneBytes + part.message.length > DOCUMENT_BACKBONE_RETENTION_LIMITS.maximumBytes) {
+      throw new Error("atomic backbone: local outbox capacity");
+    }
+    slot.bytes += part.message.length;
+    slot.messages += 1;
+    state2.pendingDocumentBackboneBytes += part.message.length;
+    state2.pendingDocumentBackboneMessages += 1;
+  }
+  const sealed = await slot.assembly.admit(scope2, part.part);
+  if (artifacts.get(state2.runtimeKey) !== state2) throw new Error("atomic backbone: retired document actor");
+  if (!sealed) return void 0;
+  if (direction === "outgoing" && state2.pendingMutations.length + sealed.envelopes.length > PENDING_MUTATIONS_QUEUE_LIMIT) {
+    throw new Error("atomic backbone: local mutation queue capacity");
+  }
+  const result2 = {
+    editId: sealed.editId,
+    parts: sealed.parts,
+    frames: sealed.parts.map((envelopes) => encodeBackboneMessage({ kind: "mutations", envelopes })),
+    envelopes: sealed.envelopes,
+    bytes: slot.bytes,
+    messages: slot.messages
+  };
+  slot.bytes = 0;
+  slot.messages = 0;
+  return result2;
+}
+function retireLocalAtomicDocumentFrames(state2) {
+  for (const slots of [outgoing, incoming]) {
+    const slot = slots.get(state2);
+    if (slot) {
+      slot.assembly.retire();
+      state2.pendingDocumentBackboneBytes -= slot.bytes;
+      state2.pendingDocumentBackboneMessages -= slot.messages;
+    }
+    slots.delete(state2);
+  }
+}
+const BROWSER_DATA_DIR = "/@browser";
+const BROWSER_DOCUMENT_FORMAT = 1;
+const BROWSER_DOCUMENT_CHANNEL = "semio-browser-documents";
+const BROWSER_REMOVAL_PREFLIGHT_BYTES_V1 = 1024 * 1024;
+function sameBrowserSavedCopyV1(head, archive, expected) {
+  const wanted = expected.head;
+  return head !== void 0 && archive !== void 0 && head.key === wanted.key && head.path === wanted.path && head.documentId === wanted.documentId && head.format === wanted.format && head.bytes === wanted.bytes && head.savedAtMs === wanted.savedAtMs && archive.length === expected.archive.length && archive.every((byte, index) => byte === expected.archive[index]);
+}
+function isBrowserFolderPathV1(path) {
+  return path === BROWSER_DATA_DIR || path.startsWith(`${BROWSER_DATA_DIR}/`);
+}
+function browserDocumentKeyV1(path, documentId) {
+  return `${path}
+${documentId}`;
+}
+function browserBlobHolderV1$1(key2) {
+  return `browser-document:${key2}`;
+}
+function browserDocumentListV1(heads, events, path) {
+  const names = /* @__PURE__ */ new Map();
+  for (const event2 of events) if (event2.kind === "renamed") names.set(event2.key, event2.name);
+  else names.delete(event2.key);
+  return heads.filter((head) => head.path === path).map((head) => ({ ...head, name: names.get(head.key) ?? null })).sort((left, right) => right.savedAtMs - left.savedAtMs || left.key.localeCompare(right.key));
+}
+const errorName = (error2) => error2?.name ?? "";
+const refusal = (error2) => new Response(null, { status: errorName(error2) === "QuotaExceededError" ? 507 : errorName(error2) === "VersionError" ? 409 : 500 });
+function browserFolderV1({ records: records2, locks, channel, now, forget, reclaim }) {
+  const removing = /* @__PURE__ */ new Set();
+  const held = /* @__PURE__ */ new Map(), claiming = /* @__PURE__ */ new Map(), clients = /* @__PURE__ */ new Map(), watchers = /* @__PURE__ */ new Map();
+  const announce = (key2, client, writer) => {
+    let known = clients.get(key2);
+    if (!known) clients.set(key2, known = /* @__PURE__ */ new Map());
+    if (known.get(client) === writer) return;
+    known.set(client, writer);
+    channel.post({ kind: "writer", key: key2, client, writer });
+  };
+  const waiting = /* @__PURE__ */ new Map();
+  const queue2 = (key2) => {
+    if (!locks || waiting.has(key2)) return;
+    const abort = new AbortController();
+    waiting.set(key2, abort);
+    void locks.request(
+      `${BROWSER_DOCUMENT_CHANNEL}:${key2}`,
+      { signal: abort.signal },
+      () => new Promise((release2) => {
+        waiting.delete(key2);
+        held.set(key2, release2);
+        for (const client of clients.get(key2)?.keys() ?? []) announce(key2, client, true);
+        for (const listener of watchers.get(key2) ?? []) listener();
+      })
+    ).catch(() => {
+    });
+  };
+  const lock = (key2) => {
+    if (held.has(key2) || !locks) return Promise.resolve(true);
+    let pending2 = claiming.get(key2);
+    if (pending2) return pending2;
+    pending2 = new Promise((resolve) => {
+      void locks.request(`${BROWSER_DOCUMENT_CHANNEL}:${key2}`, { ifAvailable: true }, (granted2) => {
+        if (!granted2) return resolve(false);
+        return new Promise((release2) => {
+          held.set(key2, release2);
+          resolve(true);
+        });
+      }).catch(() => resolve(false));
+    }).finally(() => claiming.delete(key2));
+    claiming.set(key2, pending2);
+    return pending2;
+  };
+  const commit = (head, archive) => records2.commit(head, archive).catch(async (error2) => {
+    if (errorName(error2) !== "QuotaExceededError" || !reclaim) throw error2;
+    await reclaim().catch(() => {
+    });
+    await records2.commit(head, archive);
+  });
+  const claim = async (key2, client) => {
+    if (removing.has(key2)) {
+      announce(key2, client, false);
+      queue2(key2);
+      return false;
+    }
+    const writer = await lock(key2);
+    announce(key2, client, writer);
+    if (!writer) queue2(key2);
+    return writer;
+  };
+  const unlock = (key2) => {
+    held.get(key2)?.();
+    held.delete(key2);
+    channel.post({ kind: "changed", key: key2 });
+  };
+  channel.listen((message) => {
+    if (message.kind === "changed") for (const listener of watchers.get(message.key) ?? []) listener();
+    if (message.kind === "ask") {
+      for (const [key2, known] of clients) for (const [client, writer] of known) if (writer !== void 0) channel.post({ kind: "writer", key: key2, client, writer });
+    }
+  });
+  return {
+    claim,
+    /** 👥️ Whether this client was told that another context writes the document, and that still holds. */
+    follows: (key2, client) => !held.has(key2) && clients.get(key2)?.get(client) === false,
+    /** 👂️ Every change and writer notice of the other contexts, the writers already known asked for again. */
+    observe(listener) {
+      const stop = channel.listen(listener);
+      channel.post({ kind: "ask" });
+      return stop;
+    },
+    async request(url, init, client) {
+      const parsed = new URL(url, "http://browser.invalid");
+      const path = (parsed.searchParams.get("uri") ?? "").replace(/^folder:\/\//u, ""), documentId = parsed.searchParams.get("documentId") ?? "";
+      if (!isBrowserFolderPathV1(path) || documentId === "") return new Response(null, { status: 400 });
+      const key2 = browserDocumentKeyV1(path, documentId), shared2 = path === `${BROWSER_DATA_DIR}/os`;
+      try {
+        const writer = shared2 || await claim(key2, client);
+        const head = await records2.head(key2);
+        if (head && head.format > BROWSER_DOCUMENT_FORMAT) return new Response(null, { status: 409 });
+        if (init?.method === "PUT") {
+          if (!writer) return new Response(null, { status: 423 });
+          const archive2 = new Uint8Array(init.body).slice();
+          await commit({ key: key2, path, documentId, format: BROWSER_DOCUMENT_FORMAT, bytes: archive2.byteLength, savedAtMs: now() }, archive2);
+          channel.post({ kind: "changed", key: key2 });
+          return new Response(null, { status: 200 });
+        }
+        if (!head) return new Response(null, { status: 204 });
+        const archive = await records2.archive(key2);
+        return archive ? new Response(archive.slice(), { status: 200 }) : new Response(null, { status: 500 });
+      } catch (error2) {
+        console.error("[browser-folder] request failed", key2, error2);
+        return refusal(error2);
+      }
+    },
+    /** 🚪️ This context closed the document and hands the writing on. */
+    release(key2) {
+      clients.delete(key2);
+      waiting.get(key2)?.abort();
+      waiting.delete(key2);
+      if (held.has(key2)) unlock(key2);
+    },
+    watch(key2, listener) {
+      let set = watchers.get(key2);
+      if (!set) watchers.set(key2, set = /* @__PURE__ */ new Set());
+      set.add(listener);
+      return () => void set.delete(listener);
+    },
+    async list(path) {
+      return browserDocumentListV1(await records2.heads(), await records2.events(), path);
+    },
+    /** 🕰️ The durable saved timestamp, read without the archive or writer ownership. */
+    async changedAt(key2) {
+      const head = await records2.head(key2);
+      if (!head || head.key !== key2 || head.format !== BROWSER_DOCUMENT_FORMAT) return null;
+      return Number.isSafeInteger(head.savedAtMs) && head.savedAtMs > 0 ? head.savedAtMs : null;
+    },
+    read(key2) {
+      return records2.archive(key2);
+    },
+    async rename(key2, name2) {
+      await records2.append({ kind: "renamed", key: key2, name: name2, atMs: now() });
+      channel.post({ kind: "changed", key: key2 });
+    },
+    /** 🔎 Captures only a small, well-formed copy for a later conditional removal. */
+    async captureSavedCopy(key2) {
+      if (!locks) return null;
+      const head = await records2.head(key2);
+      if (!head || head.key !== key2 || !isBrowserFolderPathV1(head.path) || head.format !== BROWSER_DOCUMENT_FORMAT || head.bytes > BROWSER_REMOVAL_PREFLIGHT_BYTES_V1) return null;
+      const archive = await records2.archive(key2);
+      return archive && archive.length === head.bytes ? { head, archive: archive.slice() } : null;
+    },
+    /** 🛡️ Deletes only the captured bytes, under an exclusive lock after all local clients leave. */
+    async removeSavedCopy(expected) {
+      const key2 = expected.head.key;
+      if (!locks || held.has(key2) || claiming.has(key2) || clients.has(key2) || removing.has(key2) || expected.archive.length > BROWSER_REMOVAL_PREFLIGHT_BYTES_V1) return false;
+      removing.add(key2);
+      try {
+        if (!await lock(key2)) return false;
+        try {
+          if (clients.has(key2)) return false;
+          const removed = await records2.removeIfUnchanged({ kind: "removed", key: key2, atMs: now() }, expected);
+          if (removed) {
+            await forget?.(key2).catch((error2) => console.warn("[browser-folder] removed copy cleanup failed", error2));
+            channel.post({ kind: "changed", key: key2 });
+          }
+          return removed;
+        } finally {
+          unlock(key2);
+        }
+      } finally {
+        removing.delete(key2);
+      }
+    },
+    /** 🗑️ Removes a document no other tab is writing; `false` when one is. */
+    async remove(key2) {
+      if (removing.has(key2)) return false;
+      const mine = held.has(key2);
+      if (!await lock(key2)) return false;
+      try {
+        await records2.remove({ kind: "removed", key: key2, atMs: now() });
+        await forget?.(key2);
+      } finally {
+        if (!mine) unlock(key2);
+      }
+      return true;
+    }
+  };
+}
+const BROWSER_DOCUMENT_DATABASE = "semio-browser-documents";
+const HEADS = "heads", ARCHIVES = "archives", EVENTS = "events";
+const request$1 = (pending2) => new Promise((resolve, reject2) => {
+  pending2.onsuccess = () => resolve(pending2.result);
+  pending2.onerror = () => reject2(pending2.error);
+});
+function indexedDbDocumentRecordsV1(factory) {
+  let database;
+  const open = () => database ??= new Promise((resolve, reject2) => {
+    const opening = factory.open(BROWSER_DOCUMENT_DATABASE, 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore(HEADS, { keyPath: "key" });
+      opening.result.createObjectStore(ARCHIVES);
+      opening.result.createObjectStore(EVENTS, { autoIncrement: true });
+    };
+    opening.onsuccess = () => {
+      opening.result.onversionchange = () => {
+        opening.result.close();
+        database = void 0;
+      };
+      resolve(opening.result);
+    };
+    opening.onerror = () => reject2(opening.error);
+  }).catch((error2) => {
+    database = void 0;
+    throw error2;
+  });
+  const read2 = async (store2, body) => request$1(body((await open()).transaction(store2, "readonly").objectStore(store2)));
+  const write = async (stores, body) => {
+    const transaction = (await open()).transaction(stores, "readwrite", { durability: "strict" });
+    return new Promise((resolve, reject2) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject2(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
+      try {
+        body(transaction);
+      } catch (error2) {
+        reject2(error2);
+        transaction.abort();
+      }
+    });
+  };
+  return {
+    head: (key2) => read2(HEADS, (store2) => store2.get(key2)),
+    heads: () => read2(HEADS, (store2) => store2.getAll()),
+    archive: (key2) => read2(ARCHIVES, (store2) => store2.get(key2)),
+    commit: (head, archive) => write([HEADS, ARCHIVES], (transaction) => {
+      transaction.objectStore(HEADS).put(head);
+      transaction.objectStore(ARCHIVES).put(archive, head.key);
+    }),
+    remove: (event2) => write([HEADS, ARCHIVES, EVENTS], (transaction) => {
+      transaction.objectStore(HEADS).delete(event2.key);
+      transaction.objectStore(ARCHIVES).delete(event2.key);
+      transaction.objectStore(EVENTS).add(event2);
+    }),
+    removeIfUnchanged: async (event2, expected) => {
+      const transaction = (await open()).transaction([HEADS, ARCHIVES, EVENTS], "readwrite", { durability: "strict" });
+      return await new Promise((resolve, reject2) => {
+        let removed = false, headReady = false, archiveReady = false;
+        let head, archive;
+        const check = () => {
+          if (!headReady || !archiveReady || !sameBrowserSavedCopyV1(head, archive, expected)) return;
+          transaction.objectStore(HEADS).delete(event2.key);
+          transaction.objectStore(ARCHIVES).delete(event2.key);
+          transaction.objectStore(EVENTS).add(event2);
+          removed = true;
+        };
+        transaction.oncomplete = () => resolve(removed);
+        transaction.onabort = () => reject2(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
+        const headRequest = transaction.objectStore(HEADS).get(event2.key);
+        const archiveRequest2 = transaction.objectStore(ARCHIVES).get(event2.key);
+        headRequest.onsuccess = () => {
+          head = headRequest.result;
+          headReady = true;
+          check();
+        };
+        archiveRequest2.onsuccess = () => {
+          archive = archiveRequest2.result;
+          archiveReady = true;
+          check();
+        };
+      });
+    },
+    append: (event2) => write([EVENTS], (transaction) => void transaction.objectStore(EVENTS).add(event2)),
+    events: () => read2(EVENTS, (store2) => store2.getAll())
+  };
+}
+function broadcastDocumentChannelV1() {
+  const channel = new BroadcastChannel(BROWSER_DOCUMENT_CHANNEL);
+  return {
+    post: (message) => channel.postMessage(message),
+    listen(listener) {
+      const receive = (event2) => listener(event2.data);
+      channel.addEventListener("message", receive);
+      return () => channel.removeEventListener("message", receive);
+    }
+  };
+}
+const BROWSER_DERIVED_DATABASE = "semio-pictures";
+const DERIVED = "pictures";
+function indexedDbDerivedRecordsV1(factory) {
+  const run = async (mode, body) => {
+    const database = await new Promise((resolve, reject2) => {
+      const opening = factory.open(BROWSER_DERIVED_DATABASE, 1);
+      opening.onupgradeneeded = () => void opening.result.createObjectStore(DERIVED, { keyPath: "key" });
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject2(opening.error);
+    });
+    try {
+      return await new Promise((resolve, reject2) => {
+        const transaction = database.transaction(DERIVED, mode);
+        const pending2 = body(transaction.objectStore(DERIVED));
+        transaction.oncomplete = () => resolve(pending2?.result);
+        transaction.onabort = () => reject2(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
+      });
+    } finally {
+      database.close();
+    }
+  };
+  return {
+    read: (key2) => run("readonly", (store2) => store2.get(key2)),
+    list: () => run("readonly", (store2) => store2.getAll()),
+    write: (record2, drop) => run("readwrite", (store2) => {
+      for (const key2 of drop) store2.delete(key2);
+      store2.put(record2);
+    }),
+    remove: (key2) => run("readwrite", (store2) => void store2.delete(key2)),
+    clear: () => run("readwrite", (store2) => void store2.clear())
+  };
+}
+let shared$2;
+function sharedBrowserFolderV1() {
+  const blobs = browserBlobStore({ factory: globalThis.indexedDB });
+  const derived = indexedDbDerivedRecordsV1(globalThis.indexedDB);
+  return shared$2 ??= browserFolderV1({ records: indexedDbDocumentRecordsV1(globalThis.indexedDB), locks: globalThis.navigator?.locks, channel: broadcastDocumentChannelV1(), now: Date.now, forget: (key2) => Promise.all([blobs.acknowledge(browserBlobHolderV1$1(key2)), derived.remove(key2)]), reclaim: () => derived.clear() });
+}
+function clearArtifactRebootstrapDeadline(state2, owner2) {
+  if (!owner2) return;
+  clearTimeout(owner2.timer);
+  if (state2.artifactRebootstrapOwner === owner2) {
+    state2.artifactRebootstrapOwner = null;
+    state2.artifactRebootstrapDeadlineMs = null;
+    state2.artifactRebootstrapDeadlineTimer = null;
+  }
+}
+function abortArtifactRebootstrap(state2) {
+  clearArtifactRebootstrapDeadline(state2, state2.artifactRebootstrapOwner);
+  state2.artifactRebootstrapRequired = false;
+}
+function clearArtifactBootstrapDeadline(state2, owner2) {
+  const timer = owner2?.deadlineTimer ?? null;
+  if (timer !== null) clearTimeout(timer);
+  if (owner2) {
+    owner2.deadlineTimer = null;
+    owner2.deadlineMs = null;
+  }
+  if (state2.artifactBootstrapOwner === owner2) {
+    state2.artifactBootstrapDeadlineTimer = null;
+    state2.artifactBootstrapDeadlineMs = null;
+  }
+}
+function abortArtifactBootstrap(state2) {
+  const owner2 = state2.artifactBootstrapOwner;
+  if (owner2) clearArtifactBootstrapDeadline(state2, owner2);
+  else if (state2.artifactBootstrapDeadlineTimer !== null) clearTimeout(state2.artifactBootstrapDeadlineTimer);
+  const bootstrap = state2.artifactBootstrap;
+  if (bootstrap && typeof bootstrap.abort === "function") bootstrap.abort();
+  state2.artifactBootstrap = null;
+  state2.artifactBootstrapOwner = null;
+  state2.artifactBootstrapDeadlineMs = null;
+  state2.artifactBootstrapDeadlineTimer = null;
+  state2.pendingResumeToken = null;
+  state2.requiredTailFrontier = null;
+  if (owner2?.folderMirror && state2.canonicalFolderMirror !== owner2.folderMirror) void retireFolderCanonicalBootstrapMirror(owner2.folderMirror);
+}
+function boundedBootstrapDiagnostic(error2) {
+  const message = error2 instanceof Error ? error2.message : String(error2);
+  if (new TextEncoder().encode(message).byteLength <= ARTIFACT_BOOTSTRAP_DIAGNOSTIC_MAX_BYTES) return message;
+  let end = message.length;
+  while (end > 0 && new TextEncoder().encode(message.slice(0, end)).byteLength > ARTIFACT_BOOTSTRAP_DIAGNOSTIC_MAX_BYTES - 3) end -= 1;
+  return `${message.slice(0, end)}...`;
+}
+function artifactBootstrapFailure(state2, error2) {
+  const message = boundedBootstrapDiagnostic(error2);
+  const normalized = message.toLowerCase();
+  const cancelled = state2.closed || state2.docAbort.signal.aborted || normalized.includes("cancel");
+  const deadline = normalized.includes("deadline") || normalized.includes("timed out") || normalized.includes("timeout");
+  const invalid2 = normalized.includes("snapshot") || normalized.includes("schema") || normalized.includes("digest") || normalized.includes("descriptor") || normalized.includes("canonical pair") || normalized.includes("scope") || normalized.includes("chunk") || normalized.includes("frontier") || normalized.includes("without an active transfer") || normalized.includes("before artifact");
+  const code = cancelled ? "cancelled" : deadline ? "deadline-exceeded" : invalid2 ? "invalid-bootstrap" : "transport-failure";
+  const scope2 = artifactScope(state2);
+  return { kind: "artifact-bootstrap-failed", documentId: state2.config.documentId, clientInstanceId: state2.openClientInstanceId, ...scope2 === void 0 ? {} : { scope: scope2 }, code, message, retryable: code !== "invalid-bootstrap" };
+}
+const scopedDirectoryStreams = /* @__PURE__ */ new Map();
+const directoryCommandOperations = /* @__PURE__ */ new Map();
+const directoryCommandQueue = [];
+const spaceArtifactCreationOperations = /* @__PURE__ */ new Map();
+const spaceArtifactCreationCatalogOperations = /* @__PURE__ */ new Map();
+function closeArtifactRuntime(runtimeKey) {
+  const state2 = artifacts.get(runtimeKey);
+  if (!state2) return;
+  state2.closed = true;
+  retireLocalAtomicDocumentFrames(state2);
+  retireAtomicHubDocument(state2);
+  state2.browserActorViewState = null;
+  abortArtifactRebootstrap(state2);
+  abortArtifactBootstrap(state2);
+  state2.docAbort.abort();
+  const folder = folderBinding(state2.config);
+  if (folder && isBrowserFolderPathV1(folder.path)) sharedBrowserFolderV1().release(browserDocumentKeyV1(folder.path, state2.config.documentId));
+  documentServices.documentClosed(runtimeKey);
+  dropDocumentExecutionTargetLease(state2);
+  state2.socket?.close();
+  if (state2.sanityPollTimer != null) clearTimeout(state2.sanityPollTimer);
+  if (state2.transientRefusal?.timer != null) clearTimeout(state2.transientRefusal.timer);
+  state2.transientRefusal = null;
+  state2.channel.close();
+  state2.exactLocalEnvelopes = /* @__PURE__ */ new WeakMap();
+  state2.pendingDocumentBackboneBytes = 0;
+  state2.pendingDocumentBackboneMessages = 0;
+  artifacts.delete(runtimeKey);
 }
 const DOCUMENT_OPEN_RESPONSE_MAX_BYTES = 64 * 1024;
 const HUB_REQUEST_ROUTE_PREFIX = "/_semio/hub";
@@ -14774,6 +13841,756 @@ function openDirectoryAdministration(operationEpoch, spaceId) {
   directoryAdministration = operation;
   void loadDirectoryAdministrationPage(operationEpoch, void 0, "loading");
 }
+const peerCoverage = /* @__PURE__ */ new WeakMap();
+function notePeerEdits(state2, ids) {
+  for (const id2 of ids) if (typeof id2 === "string" && id2.length > 0) state2.peerEdits.add(id2);
+}
+function coverPeerEdits(state2, covered) {
+  if (!peerCoverage.has(covered)) peerCoverage.set(covered, [...state2.peerEdits]);
+}
+function announceStoredPeerEdits(state2, covered) {
+  const ids = [.../* @__PURE__ */ new Set([...covered.map((envelope) => envelope.id), ...peerCoverage.get(covered) ?? []])];
+  peerCoverage.delete(covered);
+  if (!ids.length) return;
+  for (const id2 of ids) state2.peerEdits.delete(id2);
+  const message = { kind: "stored", ids };
+  state2.channel.postMessage(message);
+}
+function releaseStoredPeerEdits(state2, ids, acknowledge) {
+  if (!Array.isArray(ids) || !ids.length || ids.some((id2) => typeof id2 !== "string" || !id2)) return;
+  const stored = new Set(ids);
+  for (const id2 of stored) state2.peerEdits.delete(id2);
+  if (!state2.followedPeer && !state2.follows()) return;
+  const covered = state2.pendingMutations.filter((envelope) => stored.has(envelope.id));
+  if (covered.length) acknowledge(covered);
+}
+const definitions = { "Policy": { "const": { "format": 1, "name": "semio-local-documents", "sets": ["meta", "heads", "checkpoints", "events", "catalogue", "thumbnails", "references"], "kept": 3, "maximumBytes": 268435456 } }, "Id": { "maxLength": 128 }, "Name": { "maxLength": 256 }, "ThumbnailGenerationKey": { "const": "thumbnail-generation" } };
+var schema$1 = {
+  definitions
+};
+const OPERATIONS_PER_EDIT_V1 = 65536;
+const BYTES_PER_EDIT_V1 = Number.POSITIVE_INFINITY;
+const HISTORY_MAGIC = [137, 83, 80, 82, 13, 10, 26, 10];
+const HISTORY_HEADER_BYTES = 32;
+const EDIT_RECORD = 3, OPERATION_RECORD = 4, COMMIT_RECORD = 12, COMPRESSED = 1;
+function varint(bytes2, at2) {
+  let value = 0;
+  for (let shift = 0; at2 < bytes2.length && shift <= 49; shift += 7, at2 += 1) {
+    value += (bytes2[at2] & 127) * 2 ** shift;
+    if ((bytes2[at2] & 128) === 0) return [value, at2 + 1];
+  }
+  return [-1, at2];
+}
+function holdsOversizedEditV1(archive, limit) {
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  for (let start = archive.indexOf(HISTORY_MAGIC[0]); start >= 0; start = archive.indexOf(HISTORY_MAGIC[0], start + 1)) {
+    if (!HISTORY_MAGIC.every((byte, offset) => archive[start + offset] === byte)) continue;
+    let edit2 = 0;
+    for (let at2 = start + HISTORY_HEADER_BYTES; at2 < archive.length; ) {
+      const [length2, body] = varint(archive, at2), end = body + length2;
+      if (length2 < 2 || end + 8 > archive.length || view.getUint32(end + 4, true) !== end + 8 - at2) break;
+      const kind2 = archive[body], stored = end - body - 2;
+      const bytes2 = archive[body + 1] & COMPRESSED ? Math.max(varint(archive, body + 2)[0], stored) : stored;
+      if (kind2 === EDIT_RECORD) edit2 = bytes2;
+      else if (kind2 === OPERATION_RECORD) edit2 += bytes2;
+      else if (kind2 === COMMIT_RECORD) edit2 = 0;
+      if (edit2 > limit) return true;
+      at2 = end + 8;
+    }
+  }
+  return false;
+}
+function beyondStorageV1(archive, bytesPerEdit = BYTES_PER_EDIT_V1) {
+  let text2 = "";
+  for (let at2 = 0; at2 < archive.length; at2 += 32768) text2 += String.fromCharCode(...archive.subarray(at2, at2 + 32768));
+  for (const [, ordinal] of text2.matchAll(/edit-[0-9a-f]{16}#(\d+)/g)) if (Number(ordinal) >= OPERATIONS_PER_EDIT_V1) return true;
+  return holdsOversizedEditV1(archive, bytesPerEdit);
+}
+const UNREPLAYED_CHANNEL_V1 = "semio-unreplayed-outbox";
+function beyondReplayV1(records2, bytesPerEdit = BYTES_PER_EDIT_V1) {
+  const edits = /* @__PURE__ */ new Map();
+  return records2.some((record2) => {
+    const [, edit2, ordinal] = /^(edit-[0-9a-f]{16})(?:#(\d+))?$/.exec(record2.id ?? "") ?? [];
+    if (edit2 === void 0) return false;
+    const bytes2 = (edits.get(edit2) ?? 0) + heldBytes(record2.payload);
+    edits.set(edit2, bytes2);
+    return Number(ordinal ?? 0) >= OPERATIONS_PER_EDIT_V1 || bytes2 > bytesPerEdit;
+  });
+}
+const heldBytes = (value) => ArrayBuffer.isView(value) || value instanceof ArrayBuffer ? value.byteLength : typeof value === "string" ? value.length : Array.isArray(value) && value.every((entry) => typeof entry === "number") ? value.length : typeof value === "object" && value !== null ? Object.values(value).reduce((sum, entry) => sum + heldBytes(entry), 0) : 0;
+const BROWSER_STORE_POLICY_V1 = schema$1.definitions.Policy.const;
+class BrowserStoreErrorV1 extends Error {
+  reason;
+  constructor(reason, options) {
+    super(`browser store: ${reason}`, options);
+    this.reason = reason;
+    this.name = "BrowserStoreErrorV1";
+  }
+}
+function browserStoreRefusalV1(error2) {
+  if (error2 instanceof BrowserStoreErrorV1) return error2.reason;
+  const name2 = error2?.name;
+  if (name2 === "QuotaExceededError") return "quota";
+  if (name2 === "VersionError") return "newer";
+  if (name2 === "SecurityError" || name2 === "InvalidStateError" || name2 === "NotAllowedError") return "unavailable";
+  return "failed";
+}
+const digest$1 = async (bytes2) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes2))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const admitted$i = (value, maximum) => {
+  if (!value || value.length > maximum) throw new TypeError("browser store: id or name out of bounds");
+  return value;
+};
+const identity$2 = (id2) => admitted$i(id2, schema$1.definitions.Id.maxLength);
+const label = (name2) => {
+  const trimmed = name2.trim();
+  if (trimmed.length > schema$1.definitions.Name.maxLength) throw new TypeError("browser store: name out of bounds");
+  return trimmed;
+};
+function projectBrowserLibraryV1(entry, event2) {
+  if (event2.kind === "created") return entry ?? { id: event2.id, name: event2.name, schema: event2.schema ?? "", createdAt: event2.at, changedAt: event2.at, deleted: false };
+  if (entry === void 0 || event2.kind === "purged") return void 0;
+  if (event2.kind === "renamed") return { ...entry, name: event2.name, changedAt: event2.at };
+  return { ...entry, deleted: event2.kind === "deleted", changedAt: event2.at };
+}
+const marked = async (transaction, id2) => await transaction.get("meta", ["proven", id2]);
+const headGeneration = async (transaction, id2) => await transaction.get("meta", ["head-generation", id2]) ?? 0;
+const thumbnailGeneration = schema$1.definitions.ThumbnailGenerationKey.const;
+const thumbnailIsCurrent = async (transaction, id2, generation2) => await transaction.get("meta", [thumbnailGeneration, id2]) === generation2;
+async function createBrowserStoreV1(records2, options = {}) {
+  const now = options.now ?? Date.now, listeners2 = /* @__PURE__ */ new Set(), localListeners = /* @__PURE__ */ new Set(), pending2 = /* @__PURE__ */ new Set();
+  let outdated = false;
+  records2.onOutdated(() => {
+    outdated = true;
+  });
+  options.channel?.addEventListener("message", (event2) => {
+    const change = event2.data;
+    if (typeof change?.id === "string" && (change.revision === null || typeof change.revision === "number")) for (const listener of listeners2) listener({ id: change.id, revision: change.revision });
+  });
+  const track = (task) => {
+    pending2.add(task);
+    void task.then(() => pending2.delete(task), () => pending2.delete(task));
+    return task;
+  };
+  const mutate = (body) => track((async () => {
+    if (outdated) throw new BrowserStoreErrorV1("outdated");
+    try {
+      return await records2.transaction("write", body);
+    } catch (error2) {
+      throw new BrowserStoreErrorV1(browserStoreRefusalV1(error2), { cause: error2 });
+    }
+  })());
+  const query = async (body) => {
+    try {
+      return await records2.transaction("read", body);
+    } catch (error2) {
+      throw new BrowserStoreErrorV1(browserStoreRefusalV1(error2), { cause: error2 });
+    }
+  };
+  const announce = (id2, revision) => {
+    options.channel?.postMessage({ id: id2, revision });
+    if (localListeners.size) queueMicrotask(() => {
+      for (const listener of localListeners) listener({ id: id2, revision });
+    });
+  };
+  const append = async (transaction, event2) => {
+    const sequence2 = (await transaction.get("meta", ["sequence"]) ?? 0) + 1, entry = projectBrowserLibraryV1(await transaction.get("catalogue", [event2.id]), event2);
+    transaction.put("meta", ["sequence"], sequence2);
+    transaction.put("events", [sequence2], event2);
+    if (entry === void 0) transaction.delete("catalogue", [event2.id]);
+    else transaction.put("catalogue", [event2.id], entry);
+  };
+  const command = async (id2, kind2, name2, schema2) => {
+    await mutate(async (transaction) => {
+      const known = await transaction.get("catalogue", [identity$2(id2)]);
+      if (kind2 === "created" === (known !== void 0)) throw new TypeError(`browser store: ${kind2} refused for ${id2}`);
+      await append(transaction, { kind: kind2, id: id2, at: now(), ...name2 === void 0 ? {} : { name: label(name2) }, ...schema2 === void 0 ? {} : { schema: schema2 } });
+      if (kind2 !== "purged") return;
+      for (const row of await transaction.list("checkpoints", [id2])) transaction.delete("checkpoints", row.key);
+      transaction.delete("meta", ["proven", id2]);
+      transaction.delete("meta", [thumbnailGeneration, id2]);
+      const generation2 = await transaction.get("meta", ["head-generation", id2]) ?? 0;
+      transaction.put("meta", ["head-generation", id2], generation2 + 1);
+      transaction.delete("heads", [id2]);
+      transaction.delete("thumbnails", [id2]);
+      transaction.delete("references", [id2]);
+    });
+    announce(id2, null);
+  };
+  await mutate(async (transaction) => {
+    const format = await transaction.get("meta", ["format"]);
+    if (format === void 0) transaction.put("meta", ["format"], BROWSER_STORE_POLICY_V1.format);
+    else if (format !== BROWSER_STORE_POLICY_V1.format) throw new BrowserStoreErrorV1("newer");
+  });
+  const thin = () => mutate(async (transaction) => {
+    let freed = 0;
+    for (const row of await transaction.list("heads", [])) {
+      const id2 = row.key[0], head = row.value, mark = await marked(transaction, id2);
+      for (const checkpoint2 of await transaction.list("checkpoints", [id2])) {
+        const revision = checkpoint2.key[1];
+        if (revision < head.revision && revision !== mark?.revision) {
+          transaction.delete("checkpoints", checkpoint2.key);
+          freed++;
+        }
+      }
+    }
+    return freed;
+  });
+  return Object.freeze({
+    async prove(id2, bytes2) {
+      const sha256 = await digest$1(bytes2.slice());
+      return mutate(async (transaction) => {
+        const head = await transaction.get("heads", [identity$2(id2)]);
+        if (head === void 0) return false;
+        const rows = await transaction.list("checkpoints", [id2]), found = rows.map((row) => ({ revision: row.key[1], held: row.value })).filter((row) => row.revision <= head.revision && row.held.sha256 === sha256).sort((a, b) => b.revision - a.revision)[0];
+        if (found === void 0) return false;
+        const before = await marked(transaction, id2);
+        if (before !== void 0 && before.revision >= found.revision) return true;
+        transaction.put("meta", ["proven", id2], { revision: found.revision, sha256, savedAt: found.held.savedAt });
+        if (before !== void 0 && before.revision <= head.revision - BROWSER_STORE_POLICY_V1.kept) transaction.delete("checkpoints", [id2, before.revision]);
+        return true;
+      });
+    },
+    async proven(id2) {
+      const found = await query(async (transaction) => {
+        const mark = await marked(transaction, identity$2(id2));
+        return mark && { mark, held: await transaction.get("checkpoints", [id2, mark.revision]) };
+      });
+      if (found?.held === void 0 || found.held.sha256 !== found.mark.sha256 || await digest$1(found.held.bytes) !== found.mark.sha256) return null;
+      return { revision: found.mark.revision, savedAt: found.mark.savedAt, bytes: found.held.bytes };
+    },
+    async previous(id2) {
+      const found = await query(async (transaction) => ({ head: await transaction.get("heads", [identity$2(id2)]), rows: await transaction.list("checkpoints", [id2]) }));
+      for (const row of [...found.rows].sort((a, b) => b.key[1] - a.key[1])) {
+        const held = row.value;
+        if (row.key[1] < (found.head?.revision ?? 0) && await digest$1(held.bytes) === held.sha256) return held.bytes;
+      }
+      return null;
+    },
+    async read(id2) {
+      const found = await query(async (transaction) => ({ head: await transaction.get("heads", [identity$2(id2)]), rows: await transaction.list("checkpoints", [id2]) }));
+      if (found.head === void 0) return null;
+      for (const row of [...found.rows].sort((a, b) => b.key[1] - a.key[1])) {
+        const held = row.value, revision = row.key[1];
+        if (revision > found.head.revision || await digest$1(held.bytes) !== held.sha256) continue;
+        return { bytes: held.bytes, revision: found.head.revision, savedAt: held.savedAt, recovered: revision !== found.head.revision };
+      }
+      throw new BrowserStoreErrorV1("failed");
+    },
+    write: (id2, bytes2, expected, about = {}) => track((async () => {
+      if (bytes2.byteLength > BROWSER_STORE_POLICY_V1.maximumBytes) return { ok: false, reason: "quota" };
+      if (beyondStorageV1(bytes2)) return { ok: false, reason: "failed" };
+      const held = bytes2.slice(), sha256 = await digest$1(held);
+      for (let freed = false; ; ) try {
+        const revision = await mutate(async (transaction) => {
+          const head = await transaction.get("heads", [identity$2(id2)]);
+          if (about.epoch !== void 0 && await transaction.get("meta", ["epoch", id2]) !== about.epoch) throw new BrowserStoreErrorV1("follower");
+          if ((head?.revision ?? null) !== expected) throw new BrowserStoreErrorV1("conflict");
+          if (head?.sha256 === sha256) return head.revision;
+          const next2 = (head?.revision ?? 0) + 1, savedAt = now();
+          transaction.put("checkpoints", [id2, next2], { sha256, savedAt, bytes: held });
+          transaction.put("heads", [id2], { revision: next2, sha256, bytes: held.byteLength, savedAt });
+          const generation2 = await transaction.get("meta", ["head-generation", id2]) ?? 0;
+          transaction.put("meta", ["head-generation", id2], generation2 + 1);
+          const entry = await transaction.get("catalogue", [id2]);
+          if (entry === void 0) await append(transaction, { kind: "created", id: id2, at: savedAt, name: "", schema: about.schema ?? "" });
+          else transaction.put("catalogue", [id2], { ...entry, changedAt: savedAt });
+          if (about.references?.length) transaction.put("references", [id2], [.../* @__PURE__ */ new Set([...await transaction.get("references", [id2]) ?? [], ...about.references])].sort());
+          if (next2 > BROWSER_STORE_POLICY_V1.kept && (await marked(transaction, id2))?.revision !== next2 - BROWSER_STORE_POLICY_V1.kept) transaction.delete("checkpoints", [id2, next2 - BROWSER_STORE_POLICY_V1.kept]);
+          return next2;
+        });
+        announce(id2, revision);
+        return { ok: true, revision };
+      } catch (error2) {
+        const reason = browserStoreRefusalV1(error2);
+        if (reason !== "quota" || freed || await thin().catch(() => 0) === 0) return { ok: false, reason };
+        freed = true;
+      }
+    })()),
+    references: async (id2) => await query((transaction) => transaction.get("references", [identity$2(id2)])) ?? [],
+    claim: (id2) => mutate(async (transaction) => {
+      const epoch2 = (await transaction.get("meta", ["epoch", identity$2(id2)]) ?? 0) + 1;
+      transaction.put("meta", ["epoch", id2], epoch2);
+      return epoch2;
+    }),
+    create: (id2, name2, schema2 = "") => command(id2, "created", name2, schema2),
+    rename: (id2, name2) => command(id2, "renamed", name2),
+    remove: (id2) => command(id2, "deleted"),
+    restore: (id2) => command(id2, "restored"),
+    purge: (id2) => command(id2, "purged"),
+    async duplicate(id2, copy, name2) {
+      await mutate(async (transaction) => {
+        if (await transaction.get("catalogue", [identity$2(copy)]) !== void 0) throw new TypeError(`browser store: ${copy} exists`);
+        const head = await transaction.get("heads", [identity$2(id2)]), thumbnail = await transaction.get("thumbnails", [id2]);
+        const checkpoint2 = head === void 0 ? void 0 : await transaction.get("checkpoints", [id2, head.revision]);
+        await append(transaction, { kind: "created", id: copy, at: now(), name: label(name2), schema: (await transaction.get("catalogue", [id2]))?.schema ?? "" });
+        const references = await transaction.get("references", [id2]);
+        if (references !== void 0) transaction.put("references", [copy], references);
+        if (head !== void 0 && checkpoint2 !== void 0) {
+          const generation2 = await headGeneration(transaction, copy) + 1;
+          transaction.put("checkpoints", [copy, 1], checkpoint2);
+          transaction.put("heads", [copy], { ...head, revision: 1 });
+          transaction.put("meta", ["head-generation", copy], generation2);
+          if (thumbnail !== void 0 && await thumbnailIsCurrent(transaction, id2, await headGeneration(transaction, id2))) transaction.put("meta", [thumbnailGeneration, copy], generation2);
+        }
+        if (thumbnail !== void 0) transaction.put("thumbnails", [copy], thumbnail);
+      });
+      announce(copy, null);
+    },
+    list: async (filter = {}) => (await query((transaction) => transaction.list("catalogue", []))).map((row) => row.value).filter((entry) => entry.deleted === (filter.deleted ?? false)).sort((a, b) => b.changedAt - a.changedAt || a.name.localeCompare(b.name)),
+    history: async () => (await query((transaction) => transaction.list("events", []))).map((row) => row.value),
+    unpicturedRevision: (id2) => query(async (transaction) => {
+      const head = await transaction.get("heads", [identity$2(id2)]);
+      if (head === void 0 || await thumbnailIsCurrent(transaction, id2, await headGeneration(transaction, id2))) return null;
+      return head.revision;
+    }),
+    async savedSnapshot(id2, options2) {
+      const found = await query(async (transaction) => {
+        const head = await transaction.get("heads", [identity$2(id2)]);
+        if (head === void 0) return null;
+        const generation2 = await headGeneration(transaction, id2);
+        if (options2?.unpictured && await thumbnailIsCurrent(transaction, id2, generation2)) return null;
+        const checkpoint2 = await transaction.get("checkpoints", [id2, head.revision]);
+        return { head, generation: generation2, checkpoint: checkpoint2 };
+      });
+      if (found === null || found.checkpoint === void 0 || found.head.sha256 !== found.checkpoint.sha256 || found.head.bytes !== found.checkpoint.bytes.byteLength || await digest$1(found.checkpoint.bytes) !== found.head.sha256) return null;
+      return { head: { ...found.head, id: id2, generation: found.generation }, bytes: found.checkpoint.bytes };
+    },
+    async setThumbnailForHead(id2, expected, thumbnail) {
+      const held = thumbnail.slice(), stored = await mutate(async (transaction) => {
+        const head = await transaction.get("heads", [identity$2(id2)]);
+        const generation2 = await headGeneration(transaction, id2);
+        if (head === void 0 || expected.id !== id2 || generation2 !== expected.generation || head.revision !== expected.revision || head.sha256 !== expected.sha256 || head.bytes !== expected.bytes || head.savedAt !== expected.savedAt) return false;
+        if (await thumbnailIsCurrent(transaction, id2, generation2)) return false;
+        transaction.put("thumbnails", [id2], held);
+        transaction.put("meta", [thumbnailGeneration, id2], generation2);
+        return true;
+      });
+      if (stored) announce(id2, null);
+      return stored;
+    },
+    thumbnail: async (id2) => await query((transaction) => transaction.get("thumbnails", [identity$2(id2)])) ?? null,
+    subscribe(listener, options2) {
+      listeners2.add(listener);
+      if (options2?.local) localListeners.add(listener);
+      return () => {
+        listeners2.delete(listener);
+        localListeners.delete(listener);
+      };
+    },
+    async settle() {
+      while (pending2.size) await Promise.allSettled([...pending2]);
+    },
+    outdated: () => outdated,
+    close() {
+      listeners2.clear();
+      localListeners.clear();
+      options.channel?.close();
+      records2.close();
+    }
+  });
+}
+const settled = (request2) => new Promise((resolve, reject2) => {
+  request2.onsuccess = () => resolve(request2.result);
+  request2.onerror = () => reject2(request2.error);
+});
+const keys = (prefix2) => prefix2.length ? IDBKeyRange.bound([...prefix2], [...prefix2, []], false, true) : void 0;
+async function openIndexedRecordStoreV1(factory = globalThis.indexedDB, name2 = BROWSER_STORE_POLICY_V1.name) {
+  if (factory === void 0) throw new BrowserStoreErrorV1("unavailable");
+  let database;
+  try {
+    const request2 = factory.open(name2, BROWSER_STORE_POLICY_V1.format);
+    request2.onupgradeneeded = () => {
+      for (const set of BROWSER_STORE_POLICY_V1.sets) if (!request2.result.objectStoreNames.contains(set)) request2.result.createObjectStore(set);
+    };
+    database = await settled(request2);
+  } catch (error2) {
+    throw new BrowserStoreErrorV1(browserStoreRefusalV1(error2), { cause: error2 });
+  }
+  const outdated = /* @__PURE__ */ new Set();
+  database.onversionchange = () => {
+    database.close();
+    for (const listener of outdated) listener();
+  };
+  return Object.freeze({
+    async transaction(mode, body) {
+      const transaction = database.transaction([...BROWSER_STORE_POLICY_V1.sets], mode === "write" ? "readwrite" : "readonly", { durability: "strict" });
+      const committed = new Promise((resolve, reject2) => {
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject2(transaction.error ?? new BrowserStoreErrorV1("failed"));
+      });
+      committed.catch(() => void 0);
+      const store2 = (set) => transaction.objectStore(set);
+      let result2;
+      try {
+        result2 = await body({
+          get: (set, key2) => settled(store2(set).get([...key2])),
+          list: async (set, prefix2) => {
+            const [found, values] = await Promise.all([settled(store2(set).getAllKeys(keys(prefix2))), settled(store2(set).getAll(keys(prefix2)))]);
+            return found.map((key2, index) => ({ key: key2, value: values[index] }));
+          },
+          put: (set, key2, value) => {
+            store2(set).put(value, [...key2]);
+          },
+          delete: (set, key2) => {
+            store2(set).delete([...key2]);
+          }
+        });
+      } catch (error2) {
+        try {
+          transaction.abort();
+        } catch {
+        }
+        throw error2;
+      }
+      await committed;
+      return result2;
+    },
+    onOutdated: (listener) => {
+      outdated.add(listener);
+    },
+    close: () => database.close()
+  });
+}
+const ARCHIVE_REFUSAL_HEADER_V1 = "x-semio-refusal";
+const STATUS = { conflict: 409, follower: 423, quota: 507, unavailable: 503, newer: 503, outdated: 503, failed: 500 };
+const respond = (status, body = new Uint8Array(), headers = {}) => ({ ok: status >= 200 && status < 300, status, statusText: headers[ARCHIVE_REFUSAL_HEADER_V1] ?? "", headers: { get: (name2) => headers[name2.toLowerCase()] ?? null }, json: async () => JSON.parse(new TextDecoder().decode(body)), text: async () => new TextDecoder().decode(body), arrayBuffer: async () => body.slice().buffer });
+function createBrowserArchiveLaneV1(open, channel) {
+  let opened2;
+  const revisions = /* @__PURE__ */ new Map();
+  const store2 = () => opened2 ??= open().catch((error2) => {
+    opened2 = void 0;
+    throw error2;
+  });
+  const refused = (reason) => respond(STATUS[reason] ?? 500, void 0, { [ARCHIVE_REFUSAL_HEADER_V1]: reason });
+  const release2 = (id2) => {
+    revisions.delete(id2);
+  };
+  return Object.freeze({
+    async request(id2, init = {}) {
+      try {
+        const records2 = await store2();
+        if (init.method !== "PUT") {
+          const found = await records2.read(id2);
+          if (found === null) {
+            revisions.delete(id2);
+            return respond(204);
+          }
+          revisions.set(id2, found.revision);
+          return respond(200, found.bytes, found.recovered ? { [ARCHIVE_REFUSAL_HEADER_V1]: "recovered" } : {});
+        }
+        if (init.epoch === void 0) return refused("follower");
+        const body = init.body instanceof Uint8Array ? init.body : new Uint8Array(init.body), written = await records2.write(id2, body, revisions.get(id2) ?? null, { epoch: init.epoch, ...init.schema === void 0 ? {} : { schema: init.schema }, ...init.references === void 0 ? {} : { references: init.references } });
+        if (!written.ok) return refused(written.reason);
+        revisions.set(id2, written.revision);
+        return respond(200);
+      } catch (error2) {
+        return refused(browserStoreRefusalV1(error2));
+      }
+    },
+    watch(id2, changed, signal) {
+      if (signal.aborted) return;
+      void store2().then((records2) => {
+        if (signal.aborted) return;
+        const stop = records2.subscribe((change) => {
+          if (change.id === id2 && change.revision !== null && change.revision !== revisions.get(id2)) changed();
+        });
+        signal.addEventListener("abort", () => {
+          stop();
+          release2(id2);
+        }, { once: true });
+      }, () => void 0);
+    },
+    release: release2,
+    announce: (id2, references) => channel?.postMessage({ document: id2, references })
+  });
+}
+let shared$1;
+const channelOfBrowser = () => typeof BroadcastChannel === "undefined" ? void 0 : new BroadcastChannel(BROWSER_STORE_POLICY_V1.name);
+const browserArchiveLaneV1 = () => shared$1 ??= createBrowserArchiveLaneV1(async () => createBrowserStoreV1(await openIndexedRecordStoreV1(), channelOfBrowser() === void 0 ? {} : { channel: channelOfBrowser() }), channelOfBrowser());
+const browserBlobHolderV1 = (id2) => `browser:${id2}`;
+async function keepBrowserImagesV1(blobs, documentId, lines, signal, announce = () => {
+}) {
+  const pending2 = referenceLineLinks([...lines]), found = /* @__PURE__ */ new Map();
+  while (pending2.length) {
+    signal?.throwIfAborted();
+    const link = pending2.pop();
+    if (found.has(link.hash)) continue;
+    const blob = await blobs.get(link.hash);
+    if (blob === void 0) throw new Error(`browser image blob ${link.hash} is not on this device`);
+    const children = storedChildren(link, blob.bytes);
+    if (children === null) throw new Error(`browser image blob ${link.hash} is damaged`);
+    found.set(link.hash, blob);
+    pending2.push(...children);
+  }
+  const kept = [...found.keys()].sort();
+  announce(kept);
+  for (const hash2 of kept) await blobs.pin(browserBlobHolderV1(documentId), [found.get(hash2)], signal ? { signal } : {});
+  return kept;
+}
+const BLOB_ROUTE = "/semio-blob";
+const images = /* @__PURE__ */ new WeakMap();
+const store = browserBlobStore({ factory: globalThis.indexedDB });
+const PORTS = { load: async (hash2) => (await store.get(hash2))?.bytes, request: (input, init) => fetch(input, init) };
+function folderImagePorts(path, documentId) {
+  if (!isBrowserFolderPathV1(path)) return PORTS;
+  const holder = browserBlobHolderV1$1(browserDocumentKeyV1(path, documentId));
+  return {
+    load: PORTS.load,
+    request: (async (input) => {
+      const missing = await store.hold(holder, [new URL(input, "http://browser.invalid").searchParams.get("hash")]).catch(() => null);
+      return new Response(null, { status: missing === null ? 507 : missing.length ? 404 : 200 });
+    })
+  };
+}
+function imagesOf(document) {
+  let held = images.get(document);
+  if (!held) images.set(document, held = { lines: /* @__PURE__ */ new Set(), archive: [], written: /* @__PURE__ */ new Set() });
+  return held;
+}
+const folderImageBlobs = store;
+function folderImageLines(document) {
+  const held = imagesOf(document);
+  return [...held.lines, ...held.archive];
+}
+function noteArchiveImages(document, lines) {
+  imagesOf(document).archive = lines;
+}
+function noteFolderImages(document, lines) {
+  for (const line of lines) if (line !== void 0) imagesOf(document).lines.add(line);
+}
+async function writeFolderImages(document, signal, ports = PORTS) {
+  const held = imagesOf(document), lines = [...held.lines];
+  const pending2 = referenceLineLinks([...lines, ...held.archive]);
+  while (pending2.length > 0) {
+    signal.throwIfAborted();
+    const link = pending2.pop();
+    if (held.written.has(link.hash)) continue;
+    const bytes2 = await ports.load(link.hash);
+    if (bytes2 === void 0) throw new Error(`folder image blob ${link.hash} is not on this device`);
+    const children = storedChildren(link, bytes2);
+    if (children === null) throw new Error(`folder blob ${link.hash} is damaged`);
+    const response = await ports.request(`${BLOB_ROUTE}?mediaType=application%2Foctet-stream&hash=${link.hash}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: new Uint8Array(bytes2), signal });
+    if (!response.ok) throw new Error(`folder image blob write failed (${response.status})`);
+    pending2.push(...children);
+    if (children.length === 0) held.written.add(link.hash);
+  }
+  for (const line of lines) held.lines.delete(line);
+}
+function folderEnvelopeUrl(binding, documentId) {
+  return `${FOLDER_ENDPOINT_PATH}?uri=${encodeURIComponent(`folder://${binding.path}`)}&documentId=${encodeURIComponent(documentId)}`;
+}
+async function folderRequest(state2, binding, init, opening = false) {
+  const url = `${folderEnvelopeUrl(binding, state2.config.documentId)}${opening ? "&attempt=1" : ""}`;
+  if (isBrowserFolderPathV1(binding.path)) return await sharedBrowserFolderV1().request(url, init, state2.openClientInstanceId);
+  return await fetchWithTimeout(url, init, { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal });
+}
+function folderWriteFailureCodeV1(error2) {
+  const message = error2 instanceof Error ? error2.message : "";
+  return message.endsWith("(423)") ? "open-elsewhere" : message.endsWith("(507)") ? "quota-exceeded" : "folder-write-failed";
+}
+async function archiveRequest(state2, binding, archive, references = [], opening = false) {
+  if (binding.kind === "browser") return browserArchiveLaneV1().request(binding.key ?? state2.config.documentId, archive === void 0 ? void 0 : { method: "PUT", body: archive, schema: state2.config.schema, references, epoch: binding.epoch });
+  return await folderRequest(state2, binding, archive === void 0 ? void 0 : { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: ownedArrayBuffer(archive) }, opening);
+}
+function archiveFailure(message, response) {
+  const reason = response.headers.get(ARCHIVE_REFUSAL_HEADER_V1);
+  return Object.assign(new Error(`${message} (${response.status})`), reason === null ? {} : { saveFailureCode: "browser-" + reason });
+}
+async function retireCurrentFolderCanonicalBootstrapMirror(state2) {
+  const owner2 = state2.canonicalFolderMirror;
+  if (!owner2) return;
+  if (!await retireFolderCanonicalBootstrapMirror(owner2)) throw new Error("folder canonical bootstrap retirement failed");
+  if (state2.canonicalFolderMirror === owner2) state2.canonicalFolderMirror = null;
+}
+async function writeFolder(state2, binding, archive, references = []) {
+  await retireCurrentFolderCanonicalBootstrapMirror(state2);
+  const bytes2 = archive;
+  if (bytes2.length > DOCUMENT_ARCHIVE_MAXIMUM_BYTES) throw new Error("document archive exceeds its fixed byte authority");
+  decodeDocumentArchiveBytes(bytes2);
+  if (binding.kind === "folder" && state2.folderArchive !== null && equalByteArrays(state2.folderArchive, bytes2)) {
+    emitEvent(state2, { kind: "documentArchiveHeld", archive: bytes2 });
+    return;
+  }
+  const response = await archiveRequest(state2, binding, bytes2, references);
+  if (!response.ok) throw archiveFailure("folder backbone write failed", response);
+  await response.text();
+  state2.folderArchive = bytes2;
+  state2.folderBootstrapped = true;
+  emitEvent(state2, { kind: "documentArchiveHeld", archive: bytes2 });
+}
+const archiveWriteQueues = /* @__PURE__ */ new WeakMap();
+const folderHeld = /* @__PURE__ */ new WeakSet();
+const capturedCoverage = /* @__PURE__ */ new WeakMap();
+const ARCHIVE_RETRY_BASE_MS = 200;
+const ARCHIVE_RETRY_MAXIMUM_MS = 5e3;
+function persistFolderArchive(state2, binding, archive, covered = [...state2.pendingMutations]) {
+  if (state2.closed || state2.docAbort.signal.aborted) return Promise.resolve();
+  if (binding.kind === "browser" && binding.epoch === void 0) {
+    if (state2.status.writeFailure?.code !== "browser-follower") setStatus(state2, { writeFailure: { code: "browser-follower" } });
+    return Promise.resolve();
+  }
+  const queue2 = archiveWriteQueues.get(state2) ?? { running: null, next: null, followed: null, failures: 0, retry: null };
+  archiveWriteQueues.set(state2, queue2);
+  if (queue2.retry !== null) clearTimeout(queue2.retry);
+  queue2.retry = null;
+  noteFolderImages(state2, covered.map((envelope) => state2.exactLocalEnvelopes.get(envelope)?.envelope.references));
+  if (state2.follows()) {
+    leaveToWriter(state2, queue2, { archive, covered });
+    return Promise.resolve();
+  }
+  queue2.followed = null;
+  queue2.next = { archive, covered };
+  queue2.running ??= drainArchiveWrites(state2, binding, queue2).finally(() => {
+    queue2.running = null;
+    if (queue2.next !== null && queue2.retry === null && !state2.closed && (state2.status.writeFailure === void 0 || state2.status.writeFailure.code === "edit-not-stored" || state2.status.writeFailure.code === "hub-rejected")) {
+      const next2 = queue2.next;
+      return persistFolderArchive(state2, binding, next2.archive, next2.covered);
+    }
+  });
+  return queue2.running;
+}
+async function drainArchiveWrites(state2, binding, queue2) {
+  while (queue2.next !== null && !state2.closed) {
+    const write = queue2.next;
+    queue2.next = null;
+    try {
+      if (binding.kind === "folder" && await folderDivergedFromHeld(state2, binding)) {
+        queue2.next ??= write;
+        setStatus(state2, { writeFailure: { code: "external-divergence" } });
+        return;
+      }
+      let references = [];
+      if (binding.kind === "folder") await writeFolderImages(state2, state2.docAbort.signal, folderImagePorts(binding.path, state2.config.documentId));
+      else references = await keepBrowserImagesV1(folderImageBlobs, binding.key ?? state2.config.documentId, folderImageLines(state2), state2.docAbort.signal, (hashes) => browserArchiveLaneV1().announce(binding.key ?? state2.config.documentId, hashes));
+      await writeFolder(state2, binding, write.archive, references);
+    } catch (error2) {
+      if (state2.closed || state2.docAbort.signal.aborted) return;
+      if (state2.follows()) return leaveToWriter(state2, queue2, queue2.next ?? write);
+      if (error2.saveFailureCode === "browser-conflict") {
+        queue2.next ??= write;
+        setStatus(state2, { writeFailure: { code: "external-divergence" } });
+        return;
+      }
+      console.error("[backbone-worker] folder write failed", state2.config.documentId, error2);
+      queue2.failures += 1;
+      queue2.next ??= write;
+      setStatus(state2, { writeFailure: { code: error2.saveFailureCode ?? (binding.kind === "folder" ? folderWriteFailureCodeV1(error2) : error2.code === "storage.full" ? "browser-quota" : "browser-failed") } });
+      queue2.retry = setTimeout(() => {
+        queue2.retry = null;
+        const retained = queue2.next;
+        queue2.next = null;
+        if (retained !== null && !state2.closed) void persistFolderArchive(state2, binding, retained.archive, retained.covered);
+      }, Math.min(ARCHIVE_RETRY_BASE_MS * 2 ** (queue2.failures - 1), ARCHIVE_RETRY_MAXIMUM_MS));
+      return;
+    }
+    if (state2.closed) return;
+    queue2.failures = 0;
+    state2.followedPeer = false;
+    await lateCoverage.get(write.covered);
+    if (state2.closed) return;
+    acknowledgeStoredFolderMutationsV1(state2, write.covered);
+    announceStoredPeerEdits(state2, write.covered);
+  }
+}
+function acknowledgeStoredFolderMutationsV1(state2, covered) {
+  const written = new Set(covered);
+  const awaitingHub = new Set(hubBinding(state2.config) === null ? [] : [...state2.outbox, ...[...state2.pendingBatches.values()].flat(), ...atomicHubRows(state2)]);
+  for (const envelope of written) if (awaitingHub.has(envelope)) folderHeld.add(envelope);
+  const released = state2.pendingMutations.filter((envelope) => written.has(envelope) && !awaitingHub.has(envelope));
+  const settled2 = new Set(released);
+  state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settled2.has(envelope));
+  releaseDocumentBackboneOwnership(state2, released);
+  setStatus(state2, { pendingMutations: state2.pendingMutations.length, writeFailure: state2.followedPeer && state2.status.writeFailure?.code !== "browser-follower" ? state2.status.writeFailure : void 0 });
+}
+function leaveToWriter(state2, queue2, write) {
+  if (queue2.retry !== null) clearTimeout(queue2.retry);
+  queue2.retry = null;
+  queue2.next = null;
+  queue2.followed = write;
+  state2.followedPeer = true;
+  if (state2.status.writeFailure !== void 0 && state2.status.writeFailure.code !== "edit-not-stored") setStatus(state2, { writeFailure: void 0 });
+}
+function resumeFollowedArchive(state2, binding) {
+  const queue2 = archiveWriteQueues.get(state2);
+  const waiting = queue2?.followed;
+  if (!waiting || state2.follows() || state2.pendingMutations.length === 0) return;
+  queue2.followed = null;
+  void persistFolderArchive(state2, binding, waiting.archive, waiting.covered);
+}
+const sealingEdits = /* @__PURE__ */ new WeakMap();
+const lateCoverage = /* @__PURE__ */ new WeakMap();
+function trackSealingEdit(state2, sealed) {
+  const sealing = sealingEdits.get(state2) ?? /* @__PURE__ */ new Set();
+  sealingEdits.set(state2, sealing.add(sealed));
+  const done = () => void sealing.delete(sealed);
+  void sealed.then(done, done);
+}
+function coverageNow(state2) {
+  const covered = [...state2.pendingMutations];
+  const sealing = [...sealingEdits.get(state2) ?? []];
+  if (sealing.length) lateCoverage.set(covered, Promise.allSettled(sealing).then((results) => results.forEach((result2) => result2.status === "fulfilled" && covered.push(...result2.value))));
+  coverPeerEdits(state2, covered);
+  return covered;
+}
+function captureFolderCoverage(state2) {
+  capturedCoverage.set(state2, coverageNow(state2));
+}
+function takeFolderCoverage(state2) {
+  const covered = capturedCoverage.get(state2) ?? coverageNow(state2);
+  capturedCoverage.delete(state2);
+  return covered;
+}
+function discardUnsavedEdits(state2) {
+  const queue2 = archiveWriteQueues.get(state2);
+  if (queue2 !== void 0) {
+    if (queue2.retry !== null) clearTimeout(queue2.retry);
+    queue2.retry = null;
+    queue2.next = null;
+    queue2.followed = null;
+  }
+  capturedCoverage.delete(state2);
+  releaseDocumentBackboneOwnership(state2, [.../* @__PURE__ */ new Set([...state2.pendingMutations, ...state2.outbox, ...[...state2.pendingBatches.values()].flat()])]);
+  discardAtomicHubEdits(state2);
+  state2.pendingMutations = [];
+  state2.outbox = [];
+  state2.pendingBatches.clear();
+  setStatus(state2, { pendingMutations: 0, writeFailure: void 0 });
+}
+async function folderDivergedFromHeld(state2, binding) {
+  const held = state2.folderArchive;
+  const response = await archiveRequest(state2, binding);
+  if (response.status === 204 || response.status === 404) {
+    if (state2.folderArchive !== held && state2.folderArchive !== null) throw new Error("folder archive changed during preflight");
+    state2.folderArchive = null;
+    return false;
+  }
+  if (!response.ok) throw archiveFailure("folder backbone read failed", response);
+  const bytes2 = new Uint8Array(await response.arrayBuffer());
+  return state2.folderArchive === null || !equalByteArrays(state2.folderArchive, bytes2);
+}
+function resumeBlockedFolderArchive(state2, binding) {
+  const queue2 = archiveWriteQueues.get(state2);
+  const code = state2.status.writeFailure?.code;
+  if (queue2 === void 0 || queue2.running !== null || queue2.next === null || code !== "external-divergence" && code !== "folder-unreadable") return;
+  const waiting = queue2.next;
+  queue2.next = null;
+  void persistFolderArchive(state2, binding, waiting.archive, waiting.covered);
+}
+function folderWorkUnacknowledged(state2) {
+  if (archiveBinding(state2.config) === null) return false;
+  const queue2 = archiveWriteQueues.get(state2);
+  return state2.pendingMutations.some((envelope) => !folderHeld.has(envelope)) || queue2 !== void 0 && (queue2.running !== null || queue2.next !== null || queue2.retry !== null);
+}
+async function settleFolderArchive(state2, timeoutMs, signal) {
+  const deadline = Date.now() + timeoutMs;
+  while (folderWorkUnacknowledged(state2)) {
+    const queue2 = archiveWriteQueues.get(state2);
+    const idle2 = queue2 === void 0 || queue2.running === null && queue2.next === null && queue2.retry === null;
+    if (Date.now() >= deadline || idle2 && !(state2.follows() && state2.pendingMutations.length > 0)) return false;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return true;
+}
 function activateDocumentServiceWorkerV1(owner2, serviceId, factory) {
   const retirement2 = new AbortController();
   const host = {
@@ -14871,7 +14688,7 @@ function seedConfigFacet(state2, archive) {
 function foldConfigFacet(state2, envelopes) {
   const facet = CONFIG_FACETS.get(state2.config.schema);
   if (facet === void 0) return;
-  const folder = folderBinding(state2.config);
+  const folder = archiveBinding(state2.config);
   if (folder !== null && !state2.folderBootstrapped) {
     state2.facetBacklog.push(...envelopes);
     return;
@@ -14894,6 +14711,474 @@ function foldRemoteConfigFacet(state2, envelopes) {
   const folded = foldConfigFacetEnvelopes(facet, state2.facetValue === void 0 ? facet.initial : state2.facetValue, envelopes);
   if (folded !== null) state2.facetValue = folded.value;
 }
+const transientStatuses = [429, 502, 503, 504];
+const maxAttempts = 4;
+const backoffInitialMs = 500;
+const backoffFactor = 2;
+const backoffMaxMs = 8e3;
+var contract$3 = {
+  transientStatuses,
+  maxAttempts,
+  backoffInitialMs,
+  backoffFactor,
+  backoffMaxMs
+};
+function executionTargetRetryDelayV1(retry) {
+  return Math.min(contract$3.backoffMaxMs, contract$3.backoffInitialMs * contract$3.backoffFactor ** Math.min(Math.max(retry - 1, 0), 30));
+}
+function executionTargetTransientStatusV1(status) {
+  return contract$3.transientStatuses.includes(status);
+}
+async function requestExecutionTargetAssetV1(request2, options) {
+  for (let attempt = 1; ; attempt += 1) {
+    const answer = await request2();
+    if (!executionTargetTransientStatusV1(answer.status) || attempt >= contract$3.maxAttempts || options.signal.aborted) return answer;
+    void answer.body?.cancel().catch(() => void 0);
+    options.onRetry(attempt + 1, contract$3.maxAttempts);
+    await options.sleep(executionTargetRetryDelayV1(attempt), options.signal);
+  }
+}
+function executionTargetRetrySleepV1(ms, signal) {
+  return new Promise((resolve, reject2) => {
+    if (signal.aborted) {
+      reject2(signal.reason ?? new Error("document execution target: cancelled"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    const abort = () => {
+      clearTimeout(timer);
+      reject2(signal.reason ?? new Error("document execution target: cancelled"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+function parseWindowSelectionCapabilitiesV1(value) {
+  if (value === void 0) return [];
+  if (!Array.isArray(value) || value.length > 64) throw new Error("window-selection.invalid-capabilities");
+  const seen = /* @__PURE__ */ new Set();
+  return Object.freeze(value.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) throw new Error("window-selection.invalid-capability");
+    const row = item, keys2 = ["version", "appId", "windowKindId", "actionId"];
+    if (Object.keys(row).length !== keys2.length || keys2.some((key22) => !Object.hasOwn(row, key22)) || row.version !== 1) throw new Error("window-selection.invalid-capability");
+    for (const key22 of ["appId", "windowKindId", "actionId"]) {
+      const text2 = row[key22];
+      if (typeof text2 !== "string" || text2.length === 0 || new TextEncoder().encode(text2).byteLength > 1024 || /\p{Cc}/u.test(text2)) throw new Error("window-selection.invalid-capability");
+    }
+    const result2 = { version: 1, appId: row.appId, windowKindId: row.windowKindId, actionId: row.actionId }, key2 = JSON.stringify(result2);
+    if (seen.has(key2)) throw new Error("window-selection.duplicate-capability");
+    seen.add(key2);
+    return Object.freeze(result2);
+  }));
+}
+function commitWitnessAdmittedV1(appChannelVersion2, declaredVersion) {
+  return Number(appChannelVersion2) === DOCUMENT_EXECUTION_PROTOCOL_APP_CHANNEL_VERSION_V1 && declaredVersion !== void 0 && Number(declaredVersion) === 1;
+}
+class DocumentExecutionTargetLease {
+  [documentExecutionTargetLeaseBrand] = true;
+  #fields;
+  #hubOrigin;
+  #component;
+  #descriptor;
+  #moduleUrl = null;
+  #live = true;
+  #retirement = new AbortController();
+  #browserActorGrant = null;
+  #verifiedBrowserActorChild = null;
+  #windowSelectionCapabilities = [];
+  #pickerCustodyCapabilities = [];
+  #commitWitnessVersion;
+  #browserActorOpen = null;
+  #renderSurfaces = null;
+  constructor(token2, fields2, hubOrigin, component, descriptor) {
+    if (token2 !== documentExecutionTargetLeaseMintToken) throw new Error("document execution target lease: private constructor");
+    this.#fields = fields2;
+    this.#hubOrigin = hubOrigin;
+    this.#component = component;
+    this.#descriptor = descriptor;
+    Object.freeze(this);
+  }
+  get live() {
+    return this.#live;
+  }
+  get hubOrigin() {
+    return this.#hubOrigin;
+  }
+  fields() {
+    if (!this.#live) throw new Error("document execution target lease: dropped");
+    return Object.freeze(structuredClone(this.#fields));
+  }
+  /** 🪟️ The verified window and panel bodies this target's actor child renders (see {@link DocumentRenderSurfacesV1}). */
+  renderSurfaces() {
+    if (!this.#live || !this.#descriptor) throw new Error("document browser actor: dropped render descriptor");
+    this.#renderSurfaces ??= parseVerifiedPackageDescriptorV1(this.#descriptor, this.#fields);
+    return this.#renderSurfaces;
+  }
+  get retirement() {
+    return this.#retirement.signal;
+  }
+  admitBrowserActor(token2, receipt2, retireAtMs, open) {
+    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || this.#browserActorGrant !== null || !Number.isSafeInteger(retireAtMs)) throw new Error("document browser actor: private grant");
+    const parsed = parseDocumentSocketGrantReceiptV1(receipt2);
+    if (parsed.expiresAtMs > retireAtMs) throw new Error("document browser actor: invalid grant");
+    open.assertCurrent();
+    this.#browserActorOpen = Object.freeze({ binding: structuredClone(open.binding), intent: structuredClone(open.intent), assertCurrent: open.assertCurrent });
+    this.#browserActorGrant = Object.freeze({ actorId: parsed.actorId, reserveBeforeMs: parsed.expiresAtMs, retireAtMs });
+  }
+  /** ⏯️ Adopts the fields a reconnect's fresh plan projects for the SAME execution target ({@link sameExecutionTargetV1}): the
+   * newer active checkpoint and revalidation witness a suspended child resumes under. Anything else is another target. */
+  refresh(token2, fields2) {
+    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || !sameExecutionTargetV1(this.#fields, fields2)) throw new Error("document execution target lease: another target");
+    this.#fields = structuredClone(fields2);
+  }
+  /** 🔁️ Re-admits the SAME hub actor on a fresh socket grant after a short link loss, keeping the verified target and
+   * the live child: the hub binds a session's actor to the session, so a grant naming another actor is refused. */
+  readmitBrowserActor(token2, receipt2, retireAtMs, open) {
+    const current2 = this.#browserActorGrant;
+    if (token2 !== documentExecutionTargetLeaseMintToken || !this.#live || current2 === null || !Number.isSafeInteger(retireAtMs)) throw new Error("document browser actor: private grant");
+    const parsed = parseDocumentSocketGrantReceiptV1(receipt2);
+    if (parsed.actorId !== current2.actorId || parsed.expiresAtMs > retireAtMs) throw new Error("document browser actor: invalid grant");
+    open.assertCurrent();
+    this.#browserActorOpen = Object.freeze({ binding: structuredClone(open.binding), intent: structuredClone(open.intent), assertCurrent: open.assertCurrent });
+    this.#browserActorGrant = Object.freeze({ actorId: parsed.actorId, reserveBeforeMs: parsed.expiresAtMs, retireAtMs });
+    return this.#browserActorGrant;
+  }
+  assertBrowserActorCurrent() {
+    if (!this.#live || !this.#browserActorOpen) throw new Error("document browser actor: retired open owner");
+    this.#browserActorOpen.assertCurrent();
+  }
+  assertBrowserActorDescribeCapacity() {
+    if (!this.#live || !this.#descriptor) throw new Error("document browser actor: dropped descriptor");
+    assertBrowserActorDescribeCapacityV1(this.#descriptor.byteLength);
+  }
+  /** 📜 Reads installed service declarations only from this verified immutable owner descriptor. */
+  documentServices() {
+    if (!this.#live || this.#descriptor === null) throw new Error("installed-service.owner-retired");
+    const descriptor = decodePackValue(this.#descriptor);
+    const manifest = descriptor.manifest;
+    const topics = manifest.topicContributions;
+    if (topics === void 0) return [];
+    if (!Array.isArray(topics) || topics.length > 64) throw new Error("installed-service.invalid-declarations");
+    return topics.flatMap((value) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("installed-service.invalid-declarations");
+      const topic = value;
+      return topic.topic === DOCUMENT_SERVICE_TOPIC_V1 ? [admitDocumentServiceWireDeclarationV1(this.#fields.package.pluginId, packValueToExactJson(topic.payload))] : [];
+    });
+  }
+  async activateBrowserActor(child, signal, assertSession, report, retry) {
+    const open = this.#browserActorOpen, grant = this.#browserActorGrant, actor = this.#fields.browserActor;
+    if (!open || !grant || actor.kind !== "closed-browser-actor") throw new Error("document browser actor: missing private authority");
+    const assertCurrent2 = () => {
+      assertSession();
+      open.assertCurrent();
+      if (!this.#live || this.#browserActorOpen !== open || this.#browserActorGrant !== grant) throw new Error("document browser actor: retired authority");
+    };
+    const readControl = () => ({ signal, deadlineAtMs: Math.min(grant.reserveBeforeMs, grant.retireAtMs, Date.now() + SOCKET_GRANT_REQUEST_TIMEOUT_MS), assertCurrent: assertCurrent2 });
+    let control = readControl();
+    let source, result2;
+    try {
+      assertExecutionTargetRead(control);
+      this.assertBrowserActorDescribeCapacity();
+      const response = await requestExecutionTargetAssetV1(() => browserExecutionTargetAssetRequest(open.binding, open.intent.scope.documentId, "browser-actor", open.intent, { timeoutMs: SOCKET_GRANT_REQUEST_TIMEOUT_MS, signal }), {
+        signal,
+        sleep: executionTargetRetrySleepV1,
+        onRetry: (attempt, of) => {
+          assertCurrent2();
+          retry({ stage: "browser-actor", completedBytes: attempt, totalBytes: of });
+        }
+      });
+      control = readControl();
+      source = await readExecutionTargetBody(response, actor.byteLength, DOCUMENT_BROWSER_ACTOR_MAX_BYTES, "browser-actor", control, report);
+      assertExecutionTargetRead(control);
+      if (await executionTargetSha256Hex(source) !== actor.sha256) throw new Error("document browser actor: body integrity");
+      assertExecutionTargetRead(control);
+      report({ stage: "actor-transfer", completedBytes: 0, totalBytes: actor.byteLength });
+      await child.load(source.buffer, (progress2) => report({ stage: `actor-${progress2.stage}`, completedBytes: progress2.completedBytes, totalBytes: progress2.totalBytes }));
+      assertExecutionTargetRead(control);
+      report({ stage: "actor-describe", completedBytes: 0, totalBytes: 1 });
+      result2 = await child.invoke(["describe", "describe"], []);
+      report({ stage: "actor-describe", completedBytes: 1, totalBytes: 1 });
+      assertExecutionTargetRead(control);
+      if (!(result2 instanceof Uint8Array) || !(result2.buffer instanceof ArrayBuffer) || result2.byteOffset !== 0 || result2.byteLength !== result2.buffer.byteLength || !this.#descriptor) throw new Error("document browser actor: describe shape");
+      report({ stage: "actor-verify", completedBytes: 0, totalBytes: 1 });
+      verifyBrowserActorDescribeV1(result2, this.#descriptor, { decode: decodePackValue, encode: encodePackValue });
+      const verified2 = decodePackValue(this.#descriptor);
+      this.#windowSelectionCapabilities = parseWindowSelectionCapabilitiesV1(verified2.windowSelectionReceipts === void 0 ? void 0 : packValueToExactJson(verified2.windowSelectionReceipts));
+      this.#pickerCustodyCapabilities = parseWindowSelectionCapabilitiesV1(verified2.pickerCustodyReceipts === void 0 ? void 0 : packValueToExactJson(verified2.pickerCustodyReceipts));
+      this.#commitWitnessVersion = verified2.commitWitnessVersion;
+      report({ stage: "actor-verify", completedBytes: 1, totalBytes: 1 });
+      assertExecutionTargetRead(control);
+    } finally {
+      if (source?.byteLength) source.fill(0);
+      if (result2 !== void 0) for (const buffer of measureChildValue(result2, BROWSER_ACTOR_CHILD_LIMITS.outputBytes).transfers) new Uint8Array(buffer).fill(0);
+    }
+    this.#verifiedBrowserActorChild = child;
+  }
+  /** 🎟️ Checks the exact described child against the application channel and the guest's declared commit witness support. */
+  browserActorCommitWitnessNegotiated(child) {
+    return this.#live && this.#verifiedBrowserActorChild === child && commitWitnessAdmittedV1(this.#fields.package.executionProtocol.appChannelVersion, this.#commitWitnessVersion);
+  }
+  /** 🔐️ A live, byte-verified child grants only its explicitly declared exact selection channel. */
+  browserActorWindowSelectionNegotiated(child, appId, windowKindId, actionId) {
+    if (!this.#live || this.#verifiedBrowserActorChild !== child || appId !== this.#fields.surface.appId) return false;
+    try {
+      this.assertBrowserActorCurrent();
+    } catch {
+      return false;
+    }
+    return this.#windowSelectionCapabilities.some((row) => row.appId === appId && row.windowKindId === windowKindId && row.actionId === actionId);
+  }
+  /** 📎️ A live, byte-verified child grants only its separately declared Picker custody channel. */
+  browserActorPickerCustodyNegotiated(child, appId, windowKindId, actionId) {
+    if (!this.#live || this.#verifiedBrowserActorChild !== child || appId !== this.#fields.surface.appId) return false;
+    try {
+      this.assertBrowserActorCurrent();
+    } catch {
+      return false;
+    }
+    return this.#pickerCustodyCapabilities.some((row) => row.appId === appId && row.windowKindId === windowKindId && row.actionId === actionId);
+  }
+  browserActorGrant() {
+    return this.#live ? this.#browserActorGrant : null;
+  }
+  drop() {
+    if (!this.#live) return;
+    this.#live = false;
+    this.#retirement.abort();
+    this.#browserActorGrant = null;
+    this.#verifiedBrowserActorChild = null;
+    this.#windowSelectionCapabilities = [];
+    this.#pickerCustodyCapabilities = [];
+    this.#commitWitnessVersion = void 0;
+    this.#browserActorOpen = null;
+    this.#component?.fill(0);
+    this.#descriptor?.fill(0);
+    this.#component = null;
+    this.#descriptor = null;
+    this.#renderSurfaces = null;
+    if (this.#moduleUrl !== null) {
+      URL.revokeObjectURL(this.#moduleUrl);
+      this.#moduleUrl = null;
+    }
+  }
+}
+function browserExecutionTargetAssetRequest(binding, documentId, asset, intent, options) {
+  const path = executionTargetAssetPath(binding.spaceId, documentId, asset);
+  if (!/^\/spaces\/[^/?#]+\/documents\/[^/?#]+\/execution-target\/(?:manifest|component|descriptor|browser-actor)$/u.test(path)) return Promise.reject(new Error("document execution target: operation denied"));
+  if (intent.scope.spaceId !== binding.spaceId || intent.scope.documentId !== documentId) return Promise.reject(new Error("document execution target: operation denied"));
+  return hubSessionFetch(`${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(intent) }, options);
+}
+async function installDocumentExecutionTargetLease(state2, binding, plan, intent, assertOwner) {
+  const signal = state2.docAbort.signal;
+  const options = { timeoutMs: SOCKET_GRANT_REQUEST_TIMEOUT_MS, signal };
+  const readControl = () => ({ signal, deadlineAtMs: Math.min(plan.expiresAtUnixMs, Date.now() + SOCKET_GRANT_REQUEST_TIMEOUT_MS), assertCurrent: assertOwner });
+  const report = (progress2) => emitExecutionTargetStatus(state2, binding, "verifying", progress2);
+  const request2 = (asset) => requestExecutionTargetAssetV1(() => browserExecutionTargetAssetRequest(binding, state2.config.documentId, asset, intent, options), {
+    signal,
+    sleep: executionTargetRetrySleepV1,
+    onRetry: (attempt, of) => {
+      assertOwner();
+      emitExecutionTargetStatus(state2, binding, "retrying", { stage: asset, completedBytes: attempt, totalBytes: of });
+    }
+  });
+  let component = null;
+  let descriptorBytes = null;
+  try {
+    if (signal.aborted) throw new Error("document execution target: cancelled");
+    report({ stage: "manifest", completedBytes: 0, totalBytes: 1 });
+    assertExecutionTargetRead(readControl());
+    const manifestResponse = await request2("manifest");
+    const manifestControl = readControl();
+    const fields2 = parseDocumentExecutionTargetLeaseFieldsV1(await readExecutionTargetJson(manifestResponse, EXECUTION_TARGET_MANIFEST_MAX_BYTES, manifestControl));
+    if (!sameLeaseFieldsV1(
+      fields2,
+      receiptFreeFields(plan, { component: fields2.component.byteLength, descriptor: fields2.descriptor.byteLength, browserActor: fields2.browserActor.kind === "closed-browser-actor" ? fields2.browserActor.byteLength : void 0 })
+    ))
+      throw new Error("document execution target: manifest mismatch");
+    report({ stage: "manifest", completedBytes: 1, totalBytes: 1 });
+    if (signal.aborted) throw new Error("document execution target: cancelled");
+    assertExecutionTargetRead(readControl());
+    const componentResponse = await request2("component");
+    const componentControl = readControl();
+    component = await readExecutionTargetBody(componentResponse, fields2.component.byteLength, DOCUMENT_EXECUTION_TARGET_COMPONENT_MAX_BYTES, "component", componentControl, report);
+    if (signal.aborted) throw new Error("document execution target: cancelled");
+    assertExecutionTargetRead(readControl());
+    const descriptorResponse = await request2("descriptor");
+    const descriptorControl = readControl();
+    descriptorBytes = await readExecutionTargetBody(descriptorResponse, fields2.descriptor.byteLength, DOCUMENT_EXECUTION_TARGET_DESCRIPTOR_MAX_BYTES, "descriptor", descriptorControl, report);
+    if (signal.aborted) throw new Error("document execution target: cancelled");
+    const verifyControl = readControl();
+    assertExecutionTargetRead(verifyControl);
+    report({ stage: "verify", completedBytes: 0, totalBytes: 3 });
+    if (await executionTargetSha256Hex(component) !== fields2.component.sha256) throw new Error("document execution target: component integrity");
+    assertExecutionTargetRead(verifyControl);
+    report({ stage: "verify", completedBytes: 1, totalBytes: 3 });
+    if (blake3Hex(component) !== fields2.component.blake3) throw new Error("document execution target: component integrity");
+    assertExecutionTargetRead(verifyControl);
+    report({ stage: "verify", completedBytes: 2, totalBytes: 3 });
+    if (await executionTargetSha256Hex(descriptorBytes) !== fields2.descriptor.sha256) throw new Error("document execution target: descriptor integrity");
+    parseVerifiedPackageDescriptorV1(descriptorBytes, fields2);
+    assertExecutionTargetRead(verifyControl);
+    report({ stage: "verify", completedBytes: 3, totalBytes: 3 });
+    if (signal.aborted) throw new Error("document execution target: cancelled");
+    assertExecutionTargetRead(verifyControl);
+    const lease = new DocumentExecutionTargetLease(documentExecutionTargetLeaseMintToken, fields2, binding.baseUrl.replace(/\/+$/u, ""), component, descriptorBytes);
+    component = null;
+    descriptorBytes = null;
+    return lease;
+  } finally {
+    component?.fill(0);
+    descriptorBytes?.fill(0);
+  }
+}
+function documentBrowserActorLease(state2) {
+  const lease = state2.executionTargetLease, binding = hubBinding(state2.config);
+  if (state2.closed || state2.docAbort.signal.aborted || artifacts.get(state2.runtimeKey) !== state2 || !binding || !lease?.live) throw new Error("document browser actor: unavailable");
+  const fields2 = lease.fields();
+  if (state2.runtimeKey !== documentRuntimeKeyForConfig(state2.config) || fields2.scope.spaceId !== binding.spaceId || fields2.scope.documentId !== state2.config.documentId || fields2.artifact.schema !== state2.config.schema || lease.hubOrigin !== binding.baseUrl.replace(/\/+$/u, ""))
+    throw new Error("document browser actor: scope mismatch");
+  if (binding.requestedSurfaceId !== void 0 && binding.requestedSurfaceId !== fields2.surface.surfaceId || binding.installedTarget !== void 0 && !sameLeaseFieldsV1(binding.installedTarget, fields2))
+    throw new Error("document browser actor: selection mismatch");
+  return lease;
+}
+const COLD_DOCUMENT_PAIR_PAGE_BYTES = 64 * 1024;
+const COLD_DOCUMENT_PAIR_MAXIMUM_BYTES = DOCUMENT_ARCHIVE_MAXIMUM_BYTES;
+const COLD_DOCUMENT_PAIR_MAXIMUM_PAGES = COLD_PAIR_MAXIMUM_PAGES;
+const verifiedColdDocumentPairMintToken = /* @__PURE__ */ Symbol("semio.os.verified-cold-document-pair.mint/v1");
+let verifiedColdDocumentPairGeneration = 0n;
+class VerifiedColdDocumentPair {
+  transferGeneration;
+  /** 🧊️ Set once the guest applied this pair: from then on the document frontier advances with live `Commands`/`Ack`
+   * frames past the baseline, so only the pair's ownership stays pinned, never its frontier. */
+  applied = false;
+  pageCount;
+  frontier;
+  runtimeKey;
+  config;
+  socket;
+  linkSuspended = false;
+  clientInstanceId;
+  lease;
+  publishedPack;
+  publishedSpr;
+  descriptorSha256;
+  packSha256;
+  sprSha256;
+  aggregateSha256;
+  pack;
+  spr;
+  state;
+  constructor(token2, state2, lease, bootstrap, pair, published) {
+    this.state = state2;
+    if (token2 !== verifiedColdDocumentPairMintToken || verifiedColdDocumentPairGeneration === 0xffffffffffffffffn) throw new Error("cold document pair: private owner");
+    const total = pair.pack.byteLength + pair.spr.byteLength;
+    if (pair.pack.byteLength !== bootstrap.pack_length || pair.spr.byteLength !== bootstrap.spr_length || total < 2 || total > COLD_DOCUMENT_PAIR_MAXIMUM_BYTES || Math.ceil(total / COLD_DOCUMENT_PAIR_PAGE_BYTES) > COLD_DOCUMENT_PAIR_MAXIMUM_PAGES)
+      throw new Error("cold document pair: invalid capacity");
+    const fields2 = lease.fields(), checkpoint2 = fields2.checkpoint;
+    if (fields2.browserActor.kind !== "closed-browser-actor" || !checkpoint2 || checkpoint2.descriptorDigestV1 !== fields2.descriptorDigestV1 || checkpoint2.aggregateSha256 !== executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)) || fields2.descriptorDigestV1 !== executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)))
+      throw new Error("cold document pair: invalid lease");
+    this.transferGeneration = ++verifiedColdDocumentPairGeneration;
+    this.pageCount = Math.ceil(total / COLD_DOCUMENT_PAIR_PAGE_BYTES);
+    this.frontier = Object.freeze({
+      documentId: bootstrap.baseline_frontier.document_id,
+      headEditOrdinal: BigInt(bootstrap.baseline_frontier.head_edit_ordinal),
+      headEditId: bootstrap.baseline_frontier.head_edit_id,
+      lastCommitSeq: BigInt(bootstrap.baseline_frontier.last_commit_seq),
+      chainSha256: Uint8Array.from(bootstrap.baseline_frontier.chain_hash)
+    });
+    this.runtimeKey = state2.runtimeKey;
+    this.config = state2.config;
+    this.socket = state2.socket;
+    this.clientInstanceId = state2.openClientInstanceId;
+    this.lease = lease;
+    this.publishedPack = published.pack;
+    this.publishedSpr = published.spr;
+    this.descriptorSha256 = Uint8Array.from(bootstrap.descriptor_hash);
+    this.packSha256 = Uint8Array.from(bootstrap.pack_hash);
+    this.sprSha256 = Uint8Array.from(bootstrap.spr_hash);
+    this.aggregateSha256 = Uint8Array.from(bootstrap.aggregate_hash);
+    this.pack = Uint8Array.from(pair.pack);
+    this.spr = Uint8Array.from(pair.spr);
+    Object.freeze(this.frontier);
+  }
+  assertCurrent() {
+    const pack = this.pack, spr = this.spr;
+    if (!pack || !spr || this.state.closed || this.state.docAbort.signal.aborted || this.state.verifiedColdPair !== this || this.state.config !== this.config || this.state.runtimeKey !== this.runtimeKey || artifacts.get(this.runtimeKey) !== this.state || !this.linkSuspended && this.state.socket !== this.socket || this.state.openClientInstanceId !== this.clientInstanceId || this.state.executionTargetLease !== this.lease || !this.lease.live || this.state.currentPack !== this.publishedPack || this.state.currentSpr !== this.publishedSpr || !this.state.frontier || !this.applied && !equalFrontiers(this.state.frontier, {
+      document_id: this.frontier.documentId,
+      head_edit_ordinal: Number(this.frontier.headEditOrdinal),
+      head_edit_id: this.frontier.headEditId,
+      last_commit_seq: Number(this.frontier.lastCommitSeq),
+      chain_hash: Array.from(this.frontier.chainSha256)
+    }))
+      throw new Error("cold document pair: stale owner");
+    documentBrowserActorLease(this.state);
+  }
+  page(lifetime, pageIndex) {
+    this.assertCurrent();
+    const pack = this.pack, spr = this.spr;
+    if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= this.pageCount) throw new Error("cold document pair: invalid cursor");
+    const start = pageIndex * COLD_DOCUMENT_PAIR_PAGE_BYTES;
+    const end = Math.min(start + COLD_DOCUMENT_PAIR_PAGE_BYTES, pack.byteLength + spr.byteLength);
+    let bytes2;
+    if (end <= pack.byteLength) bytes2 = pack.slice(start, end);
+    else if (start >= pack.byteLength) bytes2 = spr.slice(start - pack.byteLength, end - pack.byteLength);
+    else {
+      bytes2 = new Uint8Array(end - start);
+      bytes2.set(pack.subarray(start), 0);
+      bytes2.set(spr.subarray(0, end - pack.byteLength), pack.byteLength - start);
+    }
+    return {
+      header: {
+        lifetime: { ...lifetime },
+        transferGeneration: this.transferGeneration,
+        descriptorSha256: Array.from(this.descriptorSha256),
+        baselineFrontier: {
+          documentId: this.frontier.documentId,
+          headEditOrdinal: this.frontier.headEditOrdinal,
+          headEditId: this.frontier.headEditId,
+          lastCommitSeq: this.frontier.lastCommitSeq,
+          chainSha256: Array.from(this.frontier.chainSha256)
+        },
+        packSha256: Array.from(this.packSha256),
+        sprSha256: Array.from(this.sprSha256),
+        aggregateSha256: Array.from(this.aggregateSha256),
+        packLength: BigInt(pack.byteLength),
+        sprLength: BigInt(spr.byteLength),
+        pageCount: this.pageCount
+      },
+      pageIndex,
+      bytes: bytes2
+    };
+  }
+  assertApplied(status, lifetime) {
+    this.assertCurrent();
+    if (status.kind !== "applied" || !actorInstanceLifetimeEquals(status.receipt.lifetime, lifetime) || status.receipt.transferGeneration !== this.transferGeneration || !coldDocumentPairFrontierEquals(status.receipt.baselineFrontier, this.frontier) || !equalByteArrays(status.receipt.aggregateSha256, this.aggregateSha256))
+      throw new Error("cold document pair: invalid applied receipt");
+    this.applied = true;
+  }
+  /** 🔌️ Keeps an APPLIED pair owned across a short link loss: the frontier already advances with live frames, so only
+   * the socket identity is released until {@link resumeLink} binds the next socket. An unapplied pair never suspends. */
+  suspendLink() {
+    if (!this.applied || this.pack === null) return false;
+    this.linkSuspended = true;
+    this.socket = null;
+    return true;
+  }
+  /** 🔌️ Binds the socket whose `Session` re-admitted the same hub actor after {@link suspendLink}. */
+  resumeLink(socket) {
+    if (!this.linkSuspended) throw new Error("cold document pair: link not suspended");
+    this.linkSuspended = false;
+    this.socket = socket;
+  }
+  drop() {
+    this.pack?.fill(0);
+    this.spr?.fill(0);
+    this.pack = null;
+    this.spr = null;
+  }
+}
 const JsonMemberPolicy = Object.freeze({ Reject: "Reject", Replace: "Replace" });
 class JsonSyntaxError extends Error {
   code;
@@ -14910,16 +15195,16 @@ function reject(code, offset, message) {
 }
 function capture(value) {
   if (value === null || typeof value !== "object" || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) reject("invalid-control", 0, "Expected owned operation data");
-  const keys = ["maximumBytes", "maximumNodes", "maximumDepth", "chunk", "cancelled", "progress", "yield"], descriptors = Object.getOwnPropertyDescriptors(value);
-  if (Reflect.ownKeys(value).length !== keys.length || keys.some((key2) => !Object.hasOwn(descriptors, key2))) reject("invalid-control", 0, "Unexpected operation members");
+  const keys2 = ["maximumBytes", "maximumNodes", "maximumDepth", "chunk", "cancelled", "progress", "yield"], descriptors = Object.getOwnPropertyDescriptors(value);
+  if (Reflect.ownKeys(value).length !== keys2.length || keys2.some((key2) => !Object.hasOwn(descriptors, key2))) reject("invalid-control", 0, "Unexpected operation members");
   const snapshot = /* @__PURE__ */ Object.create(null);
-  for (const key2 of keys) {
+  for (const key2 of keys2) {
     const descriptor = descriptors[key2];
     if (!Object.hasOwn(descriptor, "value") || !descriptor.enumerable) reject("invalid-control", 0, "Operation accessors are not data");
     snapshot[key2] = descriptor.value;
   }
-  for (const key2 of keys.slice(0, 4)) if (!Number.isSafeInteger(snapshot[key2]) || snapshot[key2] < 1 || key2 === "chunk" && snapshot[key2] > 4096) reject("invalid-control", 0, "Invalid finite operation limit");
-  for (const key2 of keys.slice(4)) if (typeof snapshot[key2] !== "function") reject("invalid-control", 0, "Expected operation callback");
+  for (const key2 of keys2.slice(0, 4)) if (!Number.isSafeInteger(snapshot[key2]) || snapshot[key2] < 1 || key2 === "chunk" && snapshot[key2] > 4096) reject("invalid-control", 0, "Invalid finite operation limit");
+  for (const key2 of keys2.slice(4)) if (typeof snapshot[key2] !== "function") reject("invalid-control", 0, "Expected operation callback");
   return snapshot;
 }
 class JsonSyntaxReader {
@@ -15080,18 +15365,6 @@ async function decodeJsonSyntax(source, policy2, control) {
   if (policy2 !== JsonMemberPolicy.Reject && policy2 !== JsonMemberPolicy.Replace) reject("invalid-policy", 0, "Decoded member policy is mandatory");
   return await new JsonSyntaxReader(source, policy2, capture(control)).read();
 }
-const port = "semio.snapshot.pack";
-const mediaType = "application/vnd.semio.pack";
-const maximumBytes = 33554432;
-const maximumChunkBytes = 4096;
-const maximumTurns = 1e6;
-var policy = {
-  port,
-  mediaType,
-  maximumBytes,
-  maximumChunkBytes,
-  maximumTurns
-};
 async function readLinkedArtifactJson(bytes2, signal) {
   const syntax = await decodeJsonSyntax(new TextDecoder("utf-8", { fatal: true }).decode(bytes2), "Reject", { maximumBytes: 16384, maximumNodes: 64, maximumDepth: 8, chunk: 4096, cancelled: () => signal.aborted, progress: () => {
   }, yield: () => new Promise((resolve) => globalThis.setTimeout(resolve, 0)) });
@@ -15113,6 +15386,18 @@ async function readLinkedArtifactJson(bytes2, signal) {
   }
   return parseArtifactLink(value(syntax));
 }
+const port = "semio.snapshot.pack";
+const mediaType = "application/vnd.semio.pack";
+const maximumBytes = 33554432;
+const maximumChunkBytes = 4096;
+const maximumTurns = 1e6;
+var policy = {
+  port,
+  mediaType,
+  maximumBytes,
+  maximumChunkBytes,
+  maximumTurns
+};
 async function readLinkedSnapshotBlob(response, blob, control) {
   if (!/^[a-f0-9]{64}$/.test(blob.hash) || blob.size < 1n || blob.size > BigInt(policy.maximumBytes) || blob.mediaType !== policy.mediaType) throw Error("link-read.invalid-blob");
   const bytes2 = await readBoundedExecutionTargetBody(response, Number(blob.size), policy.maximumBytes, { signal: control.signal, deadlineAtMs: control.deadlineMs, assertCurrent: control.assertCurrent }, (received) => control.progress(BigInt(received)));
@@ -15212,7 +15497,17 @@ class ReservationLinkedReads {
         bytes2.fill(0);
       }
     };
-    void work().then((bytes2) => complete(bytes2, false), (error2) => complete(encodePackValue({ origin: "framework", code: "artifact.link.resolve", severity: "error", message: error2 instanceof Error ? error2.message : "link-read.failed", scope: {}, retryable: false }), true)).catch(() => {
+    void work().then((bytes2) => complete(bytes2, false), (error2) => {
+      const fault = {
+        origin: "framework",
+        code: "artifact.link.resolve",
+        severity: "error",
+        message: error2 instanceof Error ? error2.message : "link-read.failed",
+        scope: {},
+        retryable: false
+      };
+      return complete(encodeFaultPack(fault), true);
+    }).catch(() => {
       if (!session.closed) this.hub.retirement.close();
     }).finally(() => {
       session.abort.signal.removeEventListener("abort", abort);
@@ -15290,6 +15585,7 @@ class ReservationOriginalReads {
   beginClose(entry) {
     if (entry.closing) return;
     entry.closing = true;
+    if (entry.latest?.kind === "closed" || entry.latest?.kind === "failed") return;
     entry.latest = null;
     canvasOriginalRequest({ kind: "canvas-original-cancel", ...this.scope(entry) }, entry.sink);
   }
@@ -17523,10 +17819,10 @@ class Builder {
   }
   *record(value, fields2) {
     if (yield 64, !isRecord(value)) throw new Error("Expected a UI schema object");
-    const keys = Object.keys(value);
-    if (keys.length > 256) throw new Error("UI schema object exceeds native slots");
-    yield 64 + keys.length * 8;
-    for (const key2 of keys)
+    const keys2 = Object.keys(value);
+    if (keys2.length > 256) throw new Error("UI schema object exceeds native slots");
+    yield 64 + keys2.length * 8;
+    for (const key2 of keys2)
       if (yield 512, !fields2.includes(key2)) throw new Error(`Unknown UI field: ${key2}`);
     return value;
   }
@@ -17542,11 +17838,11 @@ class Builder {
   }
   *stringMap(value) {
     if (yield 64, !isRecord(value)) throw new Error("Expected UI text map");
-    const keys = Object.keys(value);
-    if (keys.length > 256) throw new Error("UI text map exceeds native slots");
-    yield 64 + keys.length * 8;
+    const keys2 = Object.keys(value);
+    if (keys2.length > 256) throw new Error("UI text map exceeds native slots");
+    yield 64 + keys2.length * 8;
     const output = {};
-    for (const key2 of keys)
+    for (const key2 of keys2)
       Object.defineProperty(output, key2, { value: text$1(value[key2]), enumerable: true }), yield 64;
     return Object.preventExtensions(output), this.own(output);
   }
@@ -17557,9 +17853,9 @@ class Builder {
       else if (typeof input == "number") output = number(input);
       else {
         if (!Array.isArray(input) && !isRecord(input)) throw new Error("Invalid native UI value");
-        const source = input, keys = Array.isArray(source) ? null : isRecord(source) ? Object.keys(source) : null, count = Array.isArray(source) ? source.length : keys.length;
+        const source = input, keys2 = Array.isArray(source) ? null : isRecord(source) ? Object.keys(source) : null, count = Array.isArray(source) ? source.length : keys2.length;
         if (count > 256) throw new Error("UI value exceeds native slots");
-        if (yield 64 + count * 8, Array.isArray(source) ? this.json = { input: source, output: new Array(count), keys: null, index: 0, count, parent: this.json } : isRecord(source) && (this.json = { input: source, output: {}, keys, index: 0, count, parent: this.json }), count) {
+        if (yield 64 + count * 8, Array.isArray(source) ? this.json = { input: source, output: new Array(count), keys: null, index: 0, count, parent: this.json } : isRecord(source) && (this.json = { input: source, output: {}, keys: keys2, index: 0, count, parent: this.json }), count) {
           input = this.jsonInput(this.json);
           continue;
         }
@@ -17686,12 +17982,14 @@ class Builder {
         return yield 128, this.fixed({ type: "extension", extension: text$1(v.extension), props });
       }
       case "table": {
-        const v = yield* this.record(value, ["type", "label", "columns", "rowLabel", "columnLabel", "actionsLabel", "window", "columnWindow", "interactionDomain", "granularity"]), columns = yield* this.list(v.columns, (item) => this.textItem(item)), window = yield* this.treeWindow(v.window), columnWindow = yield* this.treeWindow(v.columnWindow);
-        return yield 128, this.fixed({ type: "table", label: text$1(v.label), columns, rowLabel: optional(v.rowLabel, text$1), columnLabel: optional(v.columnLabel, text$1), actionsLabel: optional(v.actionsLabel, text$1), window, columnWindow, interactionDomain: optional(v.interactionDomain, text$1), granularity: optional(v.granularity, text$1) });
+        const v = yield* this.record(value, ["type", "label", "columns", "rowLabel", "columnLabel", "actionsLabel", "window", "columnWindow", "frozenRows", "frozenColumns", "keyboardEnd", "interactionDomain", "granularity", "rowHeaders"]), columns = yield* this.list(v.columns, (item) => this.textItem(item)), window = yield* this.treeWindow(v.window), columnWindow = yield* this.treeWindow(v.columnWindow), end = v.keyboardEnd == null ? null : yield* this.record(v.keyboardEnd, ["row", "column"]);
+        yield end ? 176 : 128;
+        const keyboardEnd = end && this.fixed({ row: natural$2(end.row, 4294967295), column: natural$2(end.column, 4294967295) });
+        return this.fixed({ type: "table", label: text$1(v.label), columns, rowLabel: optional(v.rowLabel, text$1), columnLabel: optional(v.columnLabel, text$1), actionsLabel: optional(v.actionsLabel, text$1), window, columnWindow, ...v.frozenRows === void 0 ? {} : { frozenRows: optional(v.frozenRows, (value2) => natural$2(value2, 4294967295)) }, ...v.frozenColumns === void 0 ? {} : { frozenColumns: optional(v.frozenColumns, (value2) => natural$2(value2, 4294967295)) }, ...v.keyboardEnd === void 0 ? {} : { keyboardEnd }, interactionDomain: optional(v.interactionDomain, text$1), granularity: optional(v.granularity, text$1), ...v.rowHeaders === void 0 ? {} : { rowHeaders: optional(v.rowHeaders, boolean) } });
       }
       case "tableRow": {
-        const v = yield* this.record(value, ["type", "cells", "rowActions", "target", "cellIds"]), cells = yield* this.list(v.cells, (item) => this.textItem(item)), cellIds = yield* this.list(v.cellIds === void 0 ? [] : v.cellIds, (item) => this.textItem(item)), rowActions = yield* this.list(v.rowActions === void 0 ? [] : v.rowActions, (item) => this.rowAction(item)), target = yield* this.rowTarget(v.target);
-        return yield 128, this.fixed({ type: "tableRow", cells, rowActions, target, cellIds });
+        const v = yield* this.record(value, ["type", "cells", "rowActions", "target", "cellIds", "header"]), cells = yield* this.list(v.cells, (item) => this.textItem(item)), cellIds = yield* this.list(v.cellIds === void 0 ? [] : v.cellIds, (item) => this.textItem(item)), rowActions = yield* this.list(v.rowActions === void 0 ? [] : v.rowActions, (item) => this.rowAction(item)), target = yield* this.rowTarget(v.target);
+        return yield 128, this.fixed({ type: "tableRow", cells, rowActions, target, cellIds, ...v.header === void 0 ? {} : { header: optional(v.header, text$1) } });
       }
       default:
         throw new Error("Unknown UI component type");
@@ -18557,10 +18855,10 @@ class JsonBytes {
       else if (value === this.surface) this.#stack = { kind: "bytes", value: this.surface, offset: 0, opened: false, next: this.#stack };
       else if (Array.isArray(value)) this.#stack = { kind: "array", value, offset: 0, opened: false, next: this.#stack };
       else if (typeof value === "object" && value !== null) {
-        const keys = Object.keys(value);
-        if (keys.length > 256) throw new Error("Owned JSON object exceeds its normalized native envelope");
-        this.#stack = { kind: "object", value, keys, offset: 0, opened: false, next: this.#stack };
-        return { cost: 64 + keys.length * 8, bytes: [] };
+        const keys2 = Object.keys(value);
+        if (keys2.length > 256) throw new Error("Owned JSON object exceeds its normalized native envelope");
+        this.#stack = { kind: "object", value, keys: keys2, offset: 0, opened: false, next: this.#stack };
+        return { cost: 64 + keys2.length * 8, bytes: [] };
       } else throw new Error("Owned UI JSON contains an unsupported value");
       return { cost: 96, bytes: [] };
     }
@@ -19382,7 +19680,7 @@ class OwnedUiSceneCursor {
 }
 const version = 1;
 const surfaces = [{ "kind": "canvas-2d", "schema": "canvas-2d@1", "record": "Canvas2dScene" }, { "kind": "world-3d", "schema": "world-3d@1", "record": "World3dScene" }, { "kind": "node-graph", "schema": "node-graph@1", "record": "NodeGraphScene" }, { "kind": "text-editor", "schema": "text-editor@1", "record": "TextEditorScene" }, { "kind": "table", "schema": "table@1", "record": "TableScene" }, { "kind": "paint-2d", "schema": "paint-2d@1", "record": "Paint2dScene" }, { "kind": "virtual-file-system", "schema": "virtual-file-system@1", "record": "VirtualFileSystemScene" }, { "kind": "tiled-map", "schema": "tiled-map@1", "record": "TiledMapScene" }, { "kind": "board-2d", "schema": "board-2d@1", "record": "Board2dScene" }, { "kind": "icon-render", "schema": "icon-render@1", "record": "IconRenderScene" }, { "kind": "ink-canvas", "schema": "ink-canvas@1", "record": "InkCanvasScene" }, { "kind": "graph-timeline", "schema": "graph-timeline@1", "record": "GraphTimelineScene" }, { "kind": "block-list", "schema": "block-list@1", "record": "BlockListScene" }, { "kind": "diff-view", "schema": "diff-view@1", "record": "DiffViewScene" }, { "kind": "event-feed", "schema": "event-feed@1", "record": "EventFeedScene" }];
-const records = { "SceneLaneRef": { "fields": [["lane", "text"], ["bytes", "u32"], ["hash", "text"]] }, "Canvas2dScene": { "fields": [["cameraX", "f64"], ["cameraY", "f64"], ["zoom", "f64"], ["layersJson", "text"], ["snapshot", "?#Canvas2dSnapshotLease"], ["toolRunTrace", "?text"], ["rasterSourcesJson", "?text"]] }, "World3dScene": { "fields": [["snapshot", "?#World3dSnapshotLease"], ["cameraJson", "text"], ["meshesJson", "text"], ["instancesJson", "text"], ["selectionJson", "text"], ["vorticesJson", "?text"], ["attractionsJson", "?text"], ["targetVolumesJson", "?text"], ["referencesJson", "?text"], ["brushPreviewJson", "?text"], ["interactionJson", "?text"], ["engagementPreviewJson", "?text"], ["lodJson", "?text"], ["chunkingJson", "?text"], ["environmentJson", "?text"], ["frameJson", "?text"], ["fitJson", "?text"], ["terrainJson", "?text"], ["pointsJson", "?text"], ["statusJson", "?text"], ["toolRunTrace", "?text"], ["domainId", "?text"], ["domainGranularityId", "?text"]] }, "NodeGraphScene": { "fields": [["lanes", "[#SceneLaneRef]"], ["nodes", "[#NodeGraphNodeRecord]"], ["edges", "[#NodeGraphEdgeRecord]"], ["viewport", "?#Viewport2d"], ["editable", "?bool"], ["operators", "[#NodeGraphOperatorRecord]"], ["findItems", "[#NodeGraphFindItem]"], ["selection", "[text]"], ["hover", "?#NodeGraphHover"], ["marks", "[#NodeGraphMark]"], ["previewOffJson", "?text"], ["lodJson", "?text"], ["controlsJson", "?text"], ["clustersJson", "?text"], ["computingJson", "?text"], ["statusJson", "?text"], ["capabilitiesJson", "?text"], ["hostSnapshotJson", "?text"], ["presencePeersJson", "?text"], ["evalJson", "?text"]], "defaults": { "lanes": [], "nodes": [], "edges": [], "operators": [], "findItems": [], "selection": [] } }, "TextEditorScene": { "fields": [["buffer", "text"], ["language", "?text"], ["selectionJson", "?text"], ["tokensJson", "?text"], ["diagnosticsJson", "?text"], ["completionsJson", "?text"], ["overlaysJson", "?text"], ["occurrencesJson", "?text"], ["placeholdersJson", "?text"], ["extraCaretsJson", "?text"], ["selectableSpansJson", "?text"], ["settingsJson", "?text"], ["cameraJson", "?text"], ["hoverJson", "?text"], ["newlineGatesJson", "?text"], ["renameJson", "?text"]] }, "TableScene": { "fields": [["columnsJson", "text"], ["rowsJson", "text"], ["selectionJson", "?text"], ["rowDragMime", "?text"], ["dropActionJson", "?text"], ["sortJson", "?text"], ["domainId", "?text"]] }, "Paint2dScene": { "fields": [["documentSyncJson", "text"], ["assetsJson", "text"], ["cameraJson", "text"], ["selectionJson", "text"], ["hoveredId", "?text"], ["activeUtility", "text"], ["brushSize", "f64"], ["brushOpacity", "f64"], ["viewMode", "text"], ["compositeViewportJson", "?text"]] }, "VirtualFileSystemScene": { "fields": [["schemaJson", "text"], ["rowsJson", "text"], ["selectedRowIdsJson", "?text"], ["hoveredRowId", "?text"], ["emptyMessage", "?text"], ["dragDropEnabled", "?bool"]] }, "TiledMapScene": { "fields": [["mapDescriptorJson", "text"], ["cameraJson", "text"], ["renderMode", "text"], ["vectorStyle", "text"], ["lodMode", "text"], ["tileUrlTemplate", "text"], ["vectorTileUrlTemplate", "text"], ["layerVisibilityJson", "text"], ["layerStrokeScaleJson", "text"], ["selectionJson", "text"], ["hoverJson", "text"], ["selectionMethod", "text"], ["selectionMode", "text"]], "defaults": { "renderMode": "combined", "vectorStyle": "colored", "lodMode": "automatic", "tileUrlTemplate": "/osm/{z}/{x}/{y}.png", "vectorTileUrlTemplate": "/vt/{z}/{x}/{y}.pbf", "layerVisibilityJson": "{}", "layerStrokeScaleJson": "{}", "selectionJson": "{}", "hoverJson": "null", "selectionMethod": "rectangle", "selectionMode": "default" } }, "Board2dScene": { "fields": [["snapshotJson", "text"], ["cameraJson", "text"], ["glyphCatalogsJson", "text"], ["selectionJson", "text"], ["interactive", "bool"], ["hoveredId", "?text"], ["activeUtility", "?text"], ["selectionMethod", "text"], ["gridSnapEnabled", "bool"], ["gridFactor", "f64"], ["suggestionOffset", "f64"], ["brushWeightsJson", "text"], ["placementCompatibilityJson", "text"], ["lodMode", "text"]] }, "IconRenderScene": { "fields": [["requestJson", "text"], ["footer", "?text"], ["frameJson", "?text"]] }, "InkCanvasScene": { "fields": [["documentJson", "text"], ["selectionJson", "text"], ["hoveredId", "?text"], ["activeUtility", "text"], ["viewMode", "text"], ["interactive", "bool"], ["interactionDomain", "?#InkCanvasInteractionDomain"]], "defaults": { "selectionJson": "[]", "interactive": false } }, "GraphTimelineScene": { "fields": [["columnsJson", "text"]] }, "BlockListScene": { "fields": [["steps", "[#BlockListStep]"], ["palette", "[#BlockListPaletteEntry]"], ["selectedId", "?text"], ["draggingId", "?text"], ["domainId", "?text"], ["selectedIds", "?[text]"], ["commands", "?[text]"], ["rowExtent", "?u32"], ["selectedCount", "?u32"]] }, "DiffViewScene": { "fields": [["before", "text"], ["after", "text"], ["language", "?text"], ["mode", "?text"], ["domainId", "?text"]] }, "EventFeedScene": { "fields": [["entriesJson", "text"], ["follow", "?bool"], ["activateAction", "?text"], ["domainId", "?text"]] }, "InkCanvasInteractionDomain": { "fields": [["id", "text"], ["granularityId", "text"]] }, "Canvas2dSnapshotLease": { "fields": [["slot", "u8"], ["epoch", "u64"], ["revision", "u64"], ["generation", "u64"], ["pageCount", "u8"], ["byteCount", "u32"]] }, "World3dSnapshotLease": { "fields": [["slot", "u8"], ["epoch", "u64"], ["revision", "u64"], ["generation", "u64"], ["pageCount", "u16"], ["itemCount", "u32"], ["byteCount", "u32"]] }, "NodeGraphPortRecord": { "fields": [["id", "text"], ["label", "?text"], ["code", "?text"], ["abbreviation", "?text"], ["fullName", "?text"], ["resourceKind", "?text"]] }, "NodeGraphNodeRecord": { "fields": [["id", "text"], ["label", "?text"], ["x", "f64"], ["y", "f64"], ["width", "f64"], ["height", "f64"], ["inputs", "[#NodeGraphPortRecord]"], ["outputs", "[#NodeGraphPortRecord]"], ["instanceId", "?text"], ["pluginId", "?text"], ["appId", "?text"], ["icon", "?text"]], "defaults": { "inputs": [], "outputs": [] } }, "NodeGraphEdgeRecord": { "fields": [["id", "text"], ["sourceNodeId", "text"], ["sourcePortId", "text"], ["targetNodeId", "text"], ["targetPortId", "text"], ["label", "?text"]] }, "Viewport2d": { "fields": [["x", "f64"], ["y", "f64"], ["zoom", "f64"]] }, "NodeGraphMark": { "fields": [["target", "text"], ["tone", "text"], ["label", "?text"]] }, "NodeGraphFindItem": { "fields": [["id", "text"], ["label", "text"], ["category", "text"]] }, "NodeGraphHover": { "fields": [["nodeId", "?text"]] }, "NodeGraphOperatorVariadicRecord": { "fields": [["slotKey", "text"], ["min", "usize"], ["max", "?usize"]] }, "NodeGraphOperatorChannelRecord": { "fields": [["code", "text"], ["abbreviation", "text"], ["name", "text"], ["fullName", "text"], ["operators", "[text]"], ["defaultJson", "?text"], ["label", "?text"], ["cardinality", "text"]], "defaults": { "operators": [], "cardinality": "" } }, "NodeGraphOperatorRecord": { "fields": [["id", "text"], ["extension", "text"], ["name", "text"], ["abbreviation", "text"], ["icon", "text"], ["summary", "text"], ["inputs", "[#NodeGraphOperatorChannelRecord]"], ["outputs", "[#NodeGraphOperatorChannelRecord]"], ["variadicInput", "?#NodeGraphOperatorVariadicRecord"], ["variadicOutput", "?#NodeGraphOperatorVariadicRecord"], ["group", "[text]"]], "defaults": { "inputs": [], "outputs": [], "group": [] } }, "BlockListSelectionTarget": { "fields": [["granularity", "text"], ["id", "text"]] }, "BlockListBadge": { "fields": [["id", "text"], ["label", "text"], ["iconId", "?text"]] }, "BlockListPreview": { "fields": [["control", "text"], ["options", "?[text]"], ["placeholder", "?text"]] }, "BlockListBlock": { "fields": [["id", "text"], ["label", "text"], ["kind", "text"], ["description", "?text"], ["target", "?#BlockListSelectionTarget"], ["required", "?bool"], ["badges", "?[#BlockListBadge]"], ["preview", "?#BlockListPreview"]] }, "BlockListStep": { "fields": [["id", "text"], ["title", "text"], ["description", "?text"], ["blocks", "[#BlockListBlock]"], ["target", "?#BlockListSelectionTarget"], ["blockOffset", "?u32"], ["blockCount", "?u32"]] }, "BlockListPaletteEntry": { "fields": [["blockKind", "text"], ["label", "text"], ["iconId", "text"], ["group", "?text"]] } };
+const records = { "SceneLaneRef": { "fields": [["lane", "text"], ["bytes", "u32"], ["hash", "text"]] }, "Canvas2dScene": { "fields": [["cameraX", "f64"], ["cameraY", "f64"], ["zoom", "f64"], ["layersJson", "text"], ["snapshot", "?#Canvas2dSnapshotLease"], ["toolRunTrace", "?text"], ["rasterSourcesJson", "?text"]] }, "World3dScene": { "fields": [["snapshot", "?#World3dSnapshotLease"], ["cameraJson", "text"], ["meshesJson", "text"], ["instancesJson", "text"], ["selectionJson", "text"], ["vorticesJson", "?text"], ["attractionsJson", "?text"], ["targetVolumesJson", "?text"], ["referencesJson", "?text"], ["brushPreviewJson", "?text"], ["interactionJson", "?text"], ["engagementPreviewJson", "?text"], ["lodJson", "?text"], ["chunkingJson", "?text"], ["environmentJson", "?text"], ["rigJson", "?text"], ["frameJson", "?text"], ["fitJson", "?text"], ["terrainJson", "?text"], ["pointsJson", "?text"], ["statusJson", "?text"], ["toolRunTrace", "?text"], ["domainId", "?text"], ["domainGranularityId", "?text"]] }, "NodeGraphScene": { "fields": [["lanes", "[#SceneLaneRef]"], ["nodes", "[#NodeGraphNodeRecord]"], ["edges", "[#NodeGraphEdgeRecord]"], ["viewport", "?#Viewport2d"], ["editable", "?bool"], ["operators", "[#NodeGraphOperatorRecord]"], ["findItems", "[#NodeGraphFindItem]"], ["selection", "[text]"], ["hover", "?#NodeGraphHover"], ["marks", "[#NodeGraphMark]"], ["previewOffJson", "?text"], ["lodJson", "?text"], ["controlsJson", "?text"], ["clustersJson", "?text"], ["computingJson", "?text"], ["statusJson", "?text"], ["capabilitiesJson", "?text"], ["hostSnapshotJson", "?text"], ["presencePeersJson", "?text"], ["evalJson", "?text"]], "defaults": { "lanes": [], "nodes": [], "edges": [], "operators": [], "findItems": [], "selection": [] } }, "TextEditorScene": { "fields": [["buffer", "text"], ["language", "?text"], ["selectionJson", "?text"], ["tokensJson", "?text"], ["diagnosticsJson", "?text"], ["completionsJson", "?text"], ["overlaysJson", "?text"], ["occurrencesJson", "?text"], ["placeholdersJson", "?text"], ["extraCaretsJson", "?text"], ["selectableSpansJson", "?text"], ["settingsJson", "?text"], ["cameraJson", "?text"], ["hoverJson", "?text"], ["newlineGatesJson", "?text"], ["renameJson", "?text"]] }, "TableScene": { "fields": [["columnsJson", "text"], ["rowsJson", "text"], ["selectionJson", "?text"], ["rowDragMime", "?text"], ["dropActionJson", "?text"], ["sortJson", "?text"], ["domainId", "?text"]] }, "Paint2dScene": { "fields": [["documentSyncJson", "text"], ["assetsJson", "text"], ["cameraJson", "text"], ["selectionJson", "text"], ["hoveredId", "?text"], ["activeUtility", "text"], ["brushSize", "f64"], ["brushOpacity", "f64"], ["viewMode", "text"], ["compositeViewportJson", "?text"]] }, "VirtualFileSystemScene": { "fields": [["schemaJson", "text"], ["rowsJson", "text"], ["selectedRowIdsJson", "?text"], ["hoveredRowId", "?text"], ["emptyMessage", "?text"], ["dragDropEnabled", "?bool"]] }, "TiledMapScene": { "fields": [["mapDescriptorJson", "text"], ["cameraJson", "text"], ["renderMode", "text"], ["vectorStyle", "text"], ["lodMode", "text"], ["tileUrlTemplate", "text"], ["vectorTileUrlTemplate", "text"], ["layerVisibilityJson", "text"], ["layerStrokeScaleJson", "text"], ["selectionJson", "text"], ["hoverJson", "text"], ["selectionMethod", "text"], ["selectionMode", "text"]], "defaults": { "renderMode": "combined", "vectorStyle": "colored", "lodMode": "automatic", "tileUrlTemplate": "/osm/{z}/{x}/{y}.png", "vectorTileUrlTemplate": "/vt/{z}/{x}/{y}.pbf", "layerVisibilityJson": "{}", "layerStrokeScaleJson": "{}", "selectionJson": "{}", "hoverJson": "null", "selectionMethod": "rectangle", "selectionMode": "default" } }, "Board2dScene": { "fields": [["snapshotJson", "text"], ["cameraJson", "text"], ["glyphCatalogsJson", "text"], ["selectionJson", "text"], ["interactive", "bool"], ["hoveredId", "?text"], ["activeUtility", "?text"], ["selectionMethod", "text"], ["gridSnapEnabled", "bool"], ["gridFactor", "f64"], ["suggestionOffset", "f64"], ["brushWeightsJson", "text"], ["placementCompatibilityJson", "text"], ["lodMode", "text"]] }, "IconRenderScene": { "fields": [["requestJson", "text"], ["footer", "?text"], ["frameJson", "?text"]] }, "InkCanvasScene": { "fields": [["documentJson", "text"], ["selectionJson", "text"], ["hoveredId", "?text"], ["activeUtility", "text"], ["viewMode", "text"], ["interactive", "bool"], ["interactionDomain", "?#InkCanvasInteractionDomain"]], "defaults": { "selectionJson": "[]", "interactive": false } }, "GraphTimelineScene": { "fields": [["columnsJson", "text"]] }, "BlockListScene": { "fields": [["steps", "[#BlockListStep]"], ["palette", "[#BlockListPaletteEntry]"], ["selectedId", "?text"], ["draggingId", "?text"], ["domainId", "?text"], ["selectedIds", "?[text]"], ["commands", "?[text]"], ["rowExtent", "?u32"], ["selectedCount", "?u32"]] }, "DiffViewScene": { "fields": [["before", "text"], ["after", "text"], ["language", "?text"], ["mode", "?text"], ["domainId", "?text"]] }, "EventFeedScene": { "fields": [["entriesJson", "text"], ["follow", "?bool"], ["activateAction", "?text"], ["domainId", "?text"]] }, "InkCanvasInteractionDomain": { "fields": [["id", "text"], ["granularityId", "text"]] }, "Canvas2dSnapshotLease": { "fields": [["slot", "u8"], ["epoch", "u64"], ["revision", "u64"], ["generation", "u64"], ["pageCount", "u8"], ["byteCount", "u32"]] }, "World3dSnapshotLease": { "fields": [["slot", "u8"], ["epoch", "u64"], ["revision", "u64"], ["generation", "u64"], ["pageCount", "u16"], ["itemCount", "u32"], ["byteCount", "u32"]] }, "NodeGraphPortRecord": { "fields": [["id", "text"], ["label", "?text"], ["code", "?text"], ["abbreviation", "?text"], ["fullName", "?text"], ["resourceKind", "?text"]] }, "NodeGraphNodeRecord": { "fields": [["id", "text"], ["label", "?text"], ["x", "f64"], ["y", "f64"], ["width", "f64"], ["height", "f64"], ["inputs", "[#NodeGraphPortRecord]"], ["outputs", "[#NodeGraphPortRecord]"], ["instanceId", "?text"], ["pluginId", "?text"], ["appId", "?text"], ["icon", "?text"]], "defaults": { "inputs": [], "outputs": [] } }, "NodeGraphEdgeRecord": { "fields": [["id", "text"], ["sourceNodeId", "text"], ["sourcePortId", "text"], ["targetNodeId", "text"], ["targetPortId", "text"], ["label", "?text"]] }, "Viewport2d": { "fields": [["x", "f64"], ["y", "f64"], ["zoom", "f64"]] }, "NodeGraphMark": { "fields": [["target", "text"], ["tone", "text"], ["label", "?text"]] }, "NodeGraphFindItem": { "fields": [["id", "text"], ["label", "text"], ["category", "text"]] }, "NodeGraphHover": { "fields": [["nodeId", "?text"]] }, "NodeGraphOperatorVariadicRecord": { "fields": [["slotKey", "text"], ["min", "usize"], ["max", "?usize"]] }, "NodeGraphOperatorChannelRecord": { "fields": [["code", "text"], ["abbreviation", "text"], ["name", "text"], ["fullName", "text"], ["operators", "[text]"], ["defaultJson", "?text"], ["label", "?text"], ["cardinality", "text"]], "defaults": { "operators": [], "cardinality": "" } }, "NodeGraphOperatorRecord": { "fields": [["id", "text"], ["extension", "text"], ["name", "text"], ["abbreviation", "text"], ["icon", "text"], ["summary", "text"], ["inputs", "[#NodeGraphOperatorChannelRecord]"], ["outputs", "[#NodeGraphOperatorChannelRecord]"], ["variadicInput", "?#NodeGraphOperatorVariadicRecord"], ["variadicOutput", "?#NodeGraphOperatorVariadicRecord"], ["group", "[text]"]], "defaults": { "inputs": [], "outputs": [], "group": [] } }, "BlockListSelectionTarget": { "fields": [["granularity", "text"], ["id", "text"]] }, "BlockListBadge": { "fields": [["id", "text"], ["label", "text"], ["iconId", "?text"]] }, "BlockListPreview": { "fields": [["control", "text"], ["options", "?[text]"], ["placeholder", "?text"]] }, "BlockListBlock": { "fields": [["id", "text"], ["label", "text"], ["kind", "text"], ["description", "?text"], ["target", "?#BlockListSelectionTarget"], ["required", "?bool"], ["badges", "?[#BlockListBadge]"], ["preview", "?#BlockListPreview"]] }, "BlockListStep": { "fields": [["id", "text"], ["title", "text"], ["description", "?text"], ["blocks", "[#BlockListBlock]"], ["target", "?#BlockListSelectionTarget"], ["blockOffset", "?u32"], ["blockCount", "?u32"]] }, "BlockListPaletteEntry": { "fields": [["blockKind", "text"], ["label", "text"], ["iconId", "text"], ["group", "?text"]] } };
 var catalog = {
   version,
   surfaces,
@@ -26407,12 +26705,27 @@ class ShardResidentBootstrap {
 const HOP_TRACE_MEASURE_PREFIX = "semio.hop.";
 const HOP_TRACE_RING_CAPACITY = 2e4;
 const HOP_TRACE_MEASURE_RETENTION = 256;
+let hopTimelineEnabled = false;
+let hopTimelineListening = false;
+function refreshHopTimeline() {
+  try {
+    hopTimelineEnabled = ["SEMIO_RUNTIME_DIAGNOSTICS_HOP_TRACE", "SEMIO_RUNTIME_DIAGNOSTICS"].some((key2) => ["1", "true", "on", "yes"].includes(globalThis.localStorage?.getItem(key2)?.trim().toLowerCase() ?? ""));
+  } catch {
+    hopTimelineEnabled = false;
+  }
+}
 function defaultHopTracePorts() {
   const clock = typeof performance === "object" && typeof performance.now === "function" ? () => performance.now() : () => Date.now();
   const published = /* @__PURE__ */ new Map();
+  refreshHopTimeline();
+  if (!hopTimelineListening && typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("semio-runtime-diagnostics-changed", refreshHopTimeline);
+    hopTimelineListening = true;
+  }
   return {
     now: clock,
     measure: (name2, startMs, endMs, detail) => {
+      if (!hopTimelineEnabled) return;
       const count = (published.get(name2) ?? 0) + 1;
       if (count > HOP_TRACE_MEASURE_RETENTION) {
         performance.clearMeasures(name2);
@@ -26541,6 +26854,8 @@ class ShardRequestTransport {
   closingSources = /* @__PURE__ */ new Set();
   terminalActorFailures = /* @__PURE__ */ new WeakMap();
   reportedTerminalActors = /* @__PURE__ */ new WeakSet();
+  announcedTerminalActors = /* @__PURE__ */ new WeakSet();
+  unfinishedCommands = /* @__PURE__ */ new Set();
   constructor(hub) {
     this.hub = hub;
     this.state = hub.state;
@@ -26634,7 +26949,26 @@ class ShardRequestTransport {
     }
     if (message.kind === "core-module") {
       const activation = this.state.actorActivations.get(message.actorId);
-      if (activation && activation.available && activation.slot === slot && activation.generation === message.activationGeneration) void this.state.coreModules.acquire(String(activation.generation), message.url, message.module);
+      if (activation && activation.available && activation.slot === slot && activation.generation === message.activationGeneration) void this.state.coreModules.acquire(String(activation.generation), message.url, message.module, activation.memoryBytes);
+      return;
+    }
+    if (message.kind === "original-activation-unadopted") {
+      const original = this.state.originalClosures.get(message.operation);
+      if (!original || original.slot !== slot || original.actorId !== message.actorId || original.generation !== message.activationGeneration || original.originalAdmission.operation !== message.operation || original.originalAdmission.generation !== message.generation || original.unadoptedRequestId !== message.requestId || original.activated || this.closingSources.has(message.operation)) return;
+      this.closingSources.add(message.operation);
+      void this.state.originalWorkStock.returnClosed(original.originalAdmission, true).then(() => {
+        this.state.originalClosures.delete(message.operation);
+        this.state.originalReturns.delete(message.operation);
+        this.state.coreModules.release(String(original.generation));
+        if (this.state.actorActivations.get(original.actorId) === original) {
+          this.state.actorActivations.delete(original.actorId);
+          if (this.state.actorShard.get(original.actorId) === slot.index) this.state.actorShard.delete(original.actorId);
+          slot.actorIds.delete(original.actorId);
+        }
+        original.available = false;
+        this.hub.routing.recycleIdle(slot, message.operation);
+      }).catch(() => {
+      }).finally(() => this.closingSources.delete(message.operation));
       return;
     }
     if (message.kind === "original-source-close") {
@@ -26662,13 +26996,20 @@ class ShardRequestTransport {
       slot.pendingRequestIds.delete(message.requestId);
       if (entry.kind === "turn" && entry.actorId !== "") this.state.actorsPastFirstTurn.add(entry.actorId);
       this.recomputeOldestPending(slot);
-      if (message.ok) entry.resolve(message.value);
-      else {
+      if (message.ok) {
+        const last = Array.isArray(message.value) ? message.value.at(-1) : message.value;
+        if (entry.kind === "turn" && last?.status?.tag === "idle") this.unfinishedCommands.delete(entry.actorId);
+        entry.resolve(message.value);
+      } else {
         const error2 = graftWorkerStack(entry.actorId, message.error, message.stack, message.type, message.framesBytes, message.retryableLifecycle, message.fault);
         const terminal = message.terminalActor;
         if (terminal && !message.retryableLifecycle && typeof terminal.activationGeneration === "bigint" && terminal.actorId === entry.actorId && terminal.activationGeneration === entry.activationGeneration) {
           const activation = this.hub.activations.inboundActivation(slot, terminal.actorId, terminal.activationGeneration);
           if (activation) this.terminalActorFailures.set(error2, activation);
+          if (activation && !this.announcedTerminalActors.has(activation)) {
+            this.announcedTerminalActors.add(activation);
+            this.state.onActorTerminal?.(terminal.actorId, error2.message, this.unfinishedCommands.delete(terminal.actorId));
+          }
         }
         entry.reject(error2);
       }
@@ -26744,6 +27085,7 @@ class ShardRequestTransport {
       const activationGeneration = message.kind === "turn" || message.kind === "frame" ? message.activationGeneration : void 0;
       this.state.pending.set(requestId2, { resolve, reject: reject2, slot, startedAtMs, actorId, activationGeneration, kind: message.kind, firstTurn, output });
       slot.pendingRequestIds.add(requestId2);
+      if (message.kind === "turn" && message.commandPage !== void 0) this.unfinishedCommands.add(actorId);
       if (slot.heartbeat.oldestPendingStartedAtMs === null) slot.heartbeat.oldestPendingStartedAtMs = startedAtMs;
       try {
         slot.worker.postMessage(message.kind === "turn" ? { ...message, postedAtEpochMs: hopTraceEpochNowMs() } : message);
@@ -26860,25 +27202,79 @@ class ShardRouting {
 class ShardExactActivations {
   state;
   hub;
+  pendingActors = /* @__PURE__ */ new Set();
   constructor(hub) {
     this.hub = hub;
     this.state = hub.state;
   }
   /** 🧩️ `component` names the deployable component of the module the actor runs (the package descriptor's `components`); `null` runs the module's only, or first, component. */
   async activate(actorId, moduleUrl, caps, budget, assets = [], component = null, memoryBytes = null) {
-    if (this.state.actorActivations.get(actorId)?.available) throw new Error("actor-close.activation-already-owned");
+    if (this.pendingActors.has(actorId) || this.state.actorActivations.get(actorId)?.available) throw new Error("actor-close.activation-already-owned");
     if (this.state.activationGeneration >= 0xffffffffffffffffn) throw new Error("actor-close.activation-generation-exhausted");
-    const requestId2 = this.hub.transport.nextRequestId();
-    const generation2 = this.state.activationGeneration + 1n;
-    const slot = this.hub.routing.assignShard(actorId);
-    const originalAdmission = await this.state.originalWorkStock.admit();
-    const activation = { originalAdmission, slot, actorId, generation: generation2, available: true, activated: false, teardownPosted: false, operationsAllowed: true, operationGeneration: 0n, lastGuestLifetime: 0n, lastReturnSequence: 0n, returned: null, instance: null, close: null, dead: false };
-    this.state.activationGeneration = generation2;
-    this.state.actorActivations.set(actorId, activation);
-    this.state.actorsPastFirstTurn.delete(actorId);
-    await this.hub.transport.send(slot, { kind: "activate", requestId: requestId2, actorId, activationGeneration: generation2, originalAdmission, moduleUrl, component, memoryBytes, caps, budget, assets, coreModules: this.state.coreModules.seeds(), guestTrace: this.state.guestTrace }, requestId2);
-    activation.activated = true;
-    if (this.state.guestTrace) globalThis.__semioGuestTraceTake = (traced) => this.takeGuestTrace(traced);
+    this.pendingActors.add(actorId);
+    try {
+      const hadRoute = this.state.actorShard.has(actorId);
+      const slot = this.hub.routing.assignShard(actorId);
+      let originalAdmission;
+      try {
+        originalAdmission = await this.state.originalWorkStock.admit();
+      } catch (error2) {
+        if (!hadRoute && this.state.actorShard.get(actorId) === slot.index) {
+          this.state.actorShard.delete(actorId);
+          slot.actorIds.delete(actorId);
+        }
+        throw error2;
+      }
+      let requestId2;
+      try {
+        if (this.state.activationGeneration >= 0xffffffffffffffffn) throw new Error("actor-close.activation-generation-exhausted");
+        requestId2 = this.hub.transport.nextRequestId();
+      } catch (error2) {
+        if (!hadRoute && this.state.actorShard.get(actorId) === slot.index) {
+          this.state.actorShard.delete(actorId);
+          slot.actorIds.delete(actorId);
+        }
+        try {
+          await this.state.originalWorkStock.returnClosed(originalAdmission, true);
+        } catch (cleanup) {
+          throw new AggregateError([error2, cleanup], "actor-close.unposted-admission-held");
+        }
+        throw error2;
+      }
+      const generation2 = this.state.activationGeneration + 1n;
+      const activation = { originalAdmission, slot, actorId, generation: generation2, memoryBytes, available: true, activated: false, teardownPosted: false, operationsAllowed: true, operationGeneration: 0n, lastGuestLifetime: 0n, lastReturnSequence: 0n, returned: null, instance: null, close: null, dead: false };
+      this.state.activationGeneration = generation2;
+      this.state.actorActivations.set(actorId, activation);
+      this.state.actorsPastFirstTurn.delete(actorId);
+      let posted = false;
+      try {
+        await this.hub.transport.send(slot, { kind: "activate", requestId: requestId2, actorId, activationGeneration: generation2, originalAdmission, moduleUrl, component, memoryBytes, caps, budget, assets, coreModules: this.state.coreModules.seeds(memoryBytes), guestTrace: this.state.guestTrace }, requestId2, () => {
+          posted = true;
+        });
+      } catch (error2) {
+        if (!posted) {
+          if (this.state.actorActivations.get(actorId) === activation) this.state.actorActivations.delete(actorId);
+          if (!hadRoute && this.state.actorShard.get(actorId) === slot.index) {
+            this.state.actorShard.delete(actorId);
+            slot.actorIds.delete(actorId);
+          }
+          try {
+            await this.state.originalWorkStock.returnClosed(originalAdmission, true);
+          } catch (cleanup) {
+            throw new AggregateError([error2, cleanup], "actor-close.unposted-admission-held");
+          }
+        } else {
+          activation.operationsAllowed = false;
+          activation.unadoptedRequestId = requestId2;
+          this.state.originalClosures.set(originalAdmission.operation, activation);
+        }
+        throw error2;
+      }
+      activation.activated = true;
+      if (this.state.guestTrace) globalThis.__semioGuestTraceTake = (traced) => this.takeGuestTrace(traced);
+    } finally {
+      this.pendingActors.delete(actorId);
+    }
   }
   /** 🎞️ The guest trace the worker holds for `actorId`'s recording activation, or null when it records none. */
   takeGuestTrace(actorId) {
@@ -28054,8 +28450,8 @@ class ShardUiAcknowledgements {
     if (entries.length === 0) throw new Error("actor-lifecycle.ui-ack-mismatch");
     const states = entries.map((entry) => this.admitInstanceUiAcknowledgement(owner2, entry.source, entry.token));
     if (states.every((state2) => state2.submission !== null)) {
-      const settled = await Promise.all(states.map((state2) => state2.submission));
-      return Object.freeze({ receipts: settled.map((value) => value.receipt), results: settled.map((value) => value.result) });
+      const settled2 = await Promise.all(states.map((state2) => state2.submission));
+      return Object.freeze({ receipts: settled2.map((value) => value.receipt), results: settled2.map((value) => value.result) });
     }
     if (states.some((state2) => state2.submission !== null)) throw new Error("actor-lifecycle.ui-ack-mismatch");
     let previous = Promise.resolve();
@@ -28074,8 +28470,8 @@ class ShardUiAcknowledgements {
       state2.submission = crossings[index].then((result2) => Object.freeze({ receipt: mintNativeSubmission(entry.source, entry.token), result: result2 }));
     });
     try {
-      const settled = await Promise.all(states.map((state2) => state2.submission));
-      return Object.freeze({ receipts: settled.map((value) => value.receipt), results: settled.map((value) => value.result) });
+      const settled2 = await Promise.all(states.map((state2) => state2.submission));
+      return Object.freeze({ receipts: settled2.map((value) => value.receipt), results: settled2.map((value) => value.result) });
     } catch (error2) {
       for (const state2 of states) state2.submission = null;
       throw error2;
@@ -28352,17 +28748,18 @@ class ShardCoreModules {
     this.compile = compile;
   }
   /** 🧲️ Holds `url` for `holder`: an existing entry is shared, a seed is adopted without compiling, otherwise the module is compiled once. A failed compilation leaves no entry behind. */
-  acquire(holder, url, seed) {
-    let entry = this.entries.get(url);
+  acquire(holder, url, seed, memoryBytes = null) {
+    const key2 = `${memoryBytes}:${url}`;
+    let entry = this.entries.get(key2);
     if (entry === void 0) {
       if (seed === void 0) this.compilations += 1;
-      const created = { module: seed === void 0 ? this.compile(url) : Promise.resolve(seed), ready: seed, holders: /* @__PURE__ */ new Set() };
+      const created = { url, memoryBytes, module: seed === void 0 ? this.compile(url, memoryBytes) : Promise.resolve(seed), ready: seed, holders: /* @__PURE__ */ new Set() };
       created.module.then((module) => {
         created.ready = module;
       }, () => {
-        if (this.entries.get(url) === created) this.entries.delete(url);
+        if (this.entries.get(key2) === created) this.entries.delete(key2);
       });
-      this.entries.set(url, created);
+      this.entries.set(key2, created);
       entry = created;
     }
     entry.holders.add(holder);
@@ -28371,22 +28768,22 @@ class ShardCoreModules {
   /** 🧹️ Drops every hold of `holder` and answers the URLs whose last holder it was. */
   release(holder) {
     const released = [];
-    for (const [url, entry] of this.entries) {
+    for (const [key2, entry] of this.entries) {
       if (!entry.holders.delete(holder) || entry.holders.size > 0) continue;
-      this.entries.delete(url);
-      released.push(url);
+      this.entries.delete(key2);
+      released.push(entry.url);
     }
     return released;
   }
-  /** 🌾️ The compiled modules held right now, as seeds for another realm. */
-  seeds() {
+  /** 🌾️ The compiled modules held for the recipient's exact memory grant. */
+  seeds(memoryBytes = null) {
     const seeds = [];
-    for (const [url, entry] of this.entries) if (entry.ready !== void 0) seeds.push([url, entry.ready]);
+    for (const entry of this.entries.values()) if (entry.memoryBytes === memoryBytes && entry.ready !== void 0) seeds.push([entry.url, entry.ready]);
     return seeds;
   }
-  /** 🔢️ How many holders share `url`. */
-  holders(url) {
-    return this.entries.get(url)?.holders.size ?? 0;
+  /** 🔢️ How many holders share `url` at the specified memory grant. */
+  holders(url, memoryBytes = null) {
+    return this.entries.get(`${memoryBytes}:${url}`)?.holders.size ?? 0;
   }
 }
 function guestTraceRequested() {
@@ -28416,6 +28813,7 @@ class ShardClientState {
   onShardLost;
   onActorTrap;
   onActorDead;
+  onActorTerminal;
   onLiveness;
   onHostEffect;
   maxOutstandingEffectsPerActor;
@@ -28454,6 +28852,7 @@ class ShardClientState {
     this.onShardLost = options.onShardLost;
     this.onActorTrap = options.onActorTrap;
     this.onActorDead = options.onActorDead;
+    this.onActorTerminal = options.onActorTerminal;
     this.onLiveness = options.onLiveness;
     this.onHostEffect = options.onHostEffect;
     this.maxOutstandingEffectsPerActor = options.maxOutstandingEffectsPerActor ?? DEFAULT_MAX_OUTSTANDING_EFFECTS_PER_ACTOR;
@@ -28527,12 +28926,14 @@ function createActorCodecBoundaryV1() {
 }
 const { admitActorCodecRequestV1, admitActorCodecAnswerV1 } = createActorCodecBoundaryV1();
 const SHARD_COMMAND_MAXIMUM_PAGES = GUEST_HOST_ANSWER_CEILING_BYTES / ACTOR_BYTE_PAGE_BYTES;
+const shardCommandMaximumPages = (kind2) => kind2 === 32 || kind2 === 43 ? DOCUMENT_ARCHIVE_COMMAND_CEILING_BYTES / ACTOR_BYTE_PAGE_BYTES : SHARD_COMMAND_MAXIMUM_PAGES;
 function createShardCommandIngressPages(input) {
   if (input.command.length === 0) throw new Error("command ingress cannot encode an empty command");
   if (input.windowSelectionReceipt && input.command[0] !== 1) throw new Error("selection receipt requires an action command");
   if (input.commitWitness && input.command[0] !== 1) throw new Error("commit witness requires an action command");
   const pageCount = Math.ceil(input.command.length / ACTOR_BYTE_PAGE_BYTES);
-  if (pageCount > SHARD_COMMAND_MAXIMUM_PAGES) throw new Error(`command ingress exceeds ${SHARD_COMMAND_MAXIMUM_PAGES} pages`);
+  const maximumPages = shardCommandMaximumPages(input.command[0]);
+  if (pageCount > maximumPages) throw new Error(`command ingress exceeds ${maximumPages} pages`);
   const pages = [];
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
     const start = pageIndex * ACTOR_BYTE_PAGE_BYTES;
@@ -29059,7 +29460,7 @@ async function driveSpawnedJob(drive) {
   await drive.port.startJob(drive.job, drive.kind, drive.input);
   const steps = [];
   let observed = 0;
-  let settled = false;
+  let settled2 = false;
   try {
     for (; ; ) {
       drive.signal?.throwIfAborted();
@@ -29069,7 +29470,7 @@ async function driveSpawnedJob(drive) {
       observed++;
       if (step2.status !== "running") {
         const completion = spawnedJobCompletion(steps);
-        settled = true;
+        settled2 = true;
         return { steps: observed, outcome: completion.outcome };
       }
       if (steps.length === ceiling) {
@@ -29079,7 +29480,7 @@ async function driveSpawnedJob(drive) {
       }
     }
   } finally {
-    if (!settled) await drive.port.cancelJob?.(drive.job).catch(() => {
+    if (!settled2) await drive.port.cancelJob?.(drive.job).catch(() => {
     });
   }
 }
@@ -29275,7 +29676,7 @@ class ReservationPollLanes {
     const stop = new AbortController();
     const signal = AbortSignal.any([this.session.abort.signal, stop.signal]);
     let first;
-    const settled = await Promise.allSettled(
+    const settled2 = await Promise.allSettled(
       jobs.map(async (spawned) => {
         try {
           const completion = await driveSpawnedJob({
@@ -29302,7 +29703,7 @@ class ReservationPollLanes {
       })
     );
     if (first !== void 0) throw first.reason;
-    return settled.map((outcome) => outcome.value);
+    return settled2.map((outcome) => outcome.value);
   }
   /** 🎟️ One guest turn serves at most one event (`reactor.wit` `poll`), so a batch is a host defect refused before it crosses the child boundary; callers queue and deliver one event per poll. */
   invokePoll(child, events, coldPairPage, assertCurrent2, allowClosing = false) {
@@ -29673,7 +30074,7 @@ function integer(value, maximum = Number.MAX_SAFE_INTEGER) {
   return value;
 }
 function clipboardFragment(value) {
-  const { schema: schema2, mediaType: mediaType2, dslText, packBytes, sourceApp, label } = exact(value, ["schema", "mediaType", "dslText", "sourceApp", "label"], ["packBytes"]);
+  const { schema: schema2, mediaType: mediaType2, dslText, packBytes, sourceApp, label: label2 } = exact(value, ["schema", "mediaType", "dslText", "sourceApp", "label"], ["packBytes"]);
   const { class: mediaClass, form } = exact(mediaType2, ["class", "form"]);
   if (packBytes !== void 0 && (!Array.isArray(packBytes) || packBytes.length > BROWSER_ACTOR_ACTION_PACK_MAXIMUM_BYTES)) throw new Error("browser-actor-publication: invalid clipboard bytes");
   return {
@@ -29682,7 +30083,7 @@ function clipboardFragment(value) {
     dslText: text(dslText, BROWSER_ACTOR_CLIPBOARD_TEXT_MAXIMUM_BYTES),
     ...packBytes === void 0 ? {} : { packBytes: packBytes.map((byte) => integer(byte, 255)) },
     sourceApp: identity$1(sourceApp),
-    label: text(label)
+    label: text(label2)
   };
 }
 function projection(value) {
@@ -30165,10 +30566,10 @@ class ReservationUiPatches {
       },
       Math.min(15e3, BROWSER_ACTOR_CHILD_LIMITS.invokeMs)
     );
-    const settled = result2.then(() => void 0);
-    settled.catch(() => {
+    const settled2 = result2.then(() => void 0);
+    settled2.catch(() => {
     });
-    this.session.pendingUiPatch = { offer, resolve, reject: reject2, timer, settled };
+    this.session.pendingUiPatch = { offer, resolve, reject: reject2, timer, settled: settled2 };
     post({ ...offer, clientInstanceId: this.session.artifact.openClientInstanceId });
     return result2;
   }
@@ -30271,10 +30672,10 @@ class ReservationUiPatches {
       for (let turn = 0; turn < DOCUMENT_BROWSER_ACTOR_RENDER_TURN_LIMIT; turn += 1) {
         const owned = value;
         value = null;
-        const settled = await this.reconcileUiPatches(owned, child, assertCurrent2, publication, receiveReply, observeIngress);
-        mutations += settled.mutations;
+        const settled2 = await this.reconcileUiPatches(owned, child, assertCurrent2, publication, receiveReply, observeIngress);
+        mutations += settled2.mutations;
         if (mutations > BROWSER_ACTOR_ACTION_MUTATION_MAXIMUM) throw new Error("document browser actor: mutation effect limit");
-        if (!settled.moreWork || publication?.claimedDownload === true) {
+        if (!settled2.moreWork || publication?.claimedDownload === true) {
           this.hub.surfaces.publishMountedIfReady();
           return mutations;
         }
@@ -30285,6 +30686,41 @@ class ReservationUiPatches {
       if (value !== null) wipeBrowserActorValue(value);
     }
   }
+}
+function sendWireFrame(state2, frame2, lane) {
+  if (state2.socket?.readyState === WebSocket.OPEN) state2.socket.send(encodeClientFrame(frame2, lane));
+}
+function documentCatchingUpV1(facts) {
+  return !facts.bound || !facts.backboneReady || facts.bootstrap || facts.rebootstrap || facts.tail || !facts.coldApplied || facts.coldTransfer;
+}
+const HUB_TRANSIENT_REFUSAL_MIN_MS = 250;
+const HUB_TRANSIENT_REFUSAL_MAX_MS = 5e3;
+function resendAfterTransientRefusal(state2, sent) {
+  returnToOutboxFront(state2, sent);
+  const previous = state2.transientRefusal;
+  if (previous?.timer != null) clearTimeout(previous.timer);
+  const backoffMs = Math.min(HUB_TRANSIENT_REFUSAL_MAX_MS, Math.max(HUB_TRANSIENT_REFUSAL_MIN_MS, (previous?.backoffMs ?? 0) * 2));
+  const refusal2 = { timer: null, backoffMs, batchLimit: Math.max(1, Math.ceil(sent.length / 2)) };
+  refusal2.timer = setTimeout(() => {
+    refusal2.timer = null;
+    if (state2.transientRefusal === refusal2) flushMutationsToHubIfReady(state2);
+  }, backoffMs / 2 + Math.random() * (backoffMs / 2));
+  state2.transientRefusal = refusal2;
+  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+}
+function relayMutationsToHub(state2, envelopes) {
+  if (envelopes.length === 0) return;
+  if (state2.executionTargetLease !== null && state2.executionTargetLease.live && !state2.executionTargetLease.fields().grant.write) {
+    releaseDocumentBackboneOwnership(state2, envelopes);
+    const refusedIds = new Set(envelopes.map((envelope) => envelope.id));
+    state2.pendingMutations = state2.pendingMutations.filter((envelope) => !refusedIds.has(envelope.id));
+    state2.outbox = state2.outbox.filter((envelope) => !refusedIds.has(envelope.id));
+    setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+    rejectReadOnlyExecutionTarget(state2, envelopes);
+    return;
+  }
+  queueOutbox(state2, withholdUnshareable(state2, envelopes));
+  flushMutationsToHubIfReady(state2);
 }
 function newArtifactState(config, runtimeKey, channel, openClientInstanceId) {
   const hub = hubBinding(config);
@@ -30320,6 +30756,9 @@ function newArtifactState(config, runtimeKey, channel, openClientInstanceId) {
     outbox: [],
     localOnly: /* @__PURE__ */ new Map(),
     pendingMutations: [],
+    follows: () => false,
+    followedPeer: false,
+    peerEdits: /* @__PURE__ */ new Set(),
     exactLocalEnvelopes: /* @__PURE__ */ new WeakMap(),
     pendingDocumentBackboneBytes: 0,
     pendingDocumentBackboneMessages: 0,
@@ -30400,7 +30839,7 @@ function admitLocalMutations(state2, envelopes, channelMessage, exactEnvelopes =
   setStatus(state2, { pendingMutations: state2.pendingMutations.length });
   if (exactEnvelopes === null || !hubBinding(state2.config)) state2.channel.postMessage(channelMessage);
   relayMutationsToHub(state2, envelopes);
-  if (folderBinding(state2.config)) setStatus(state2, {});
+  if (archiveBinding(state2.config)) setStatus(state2, {});
   return true;
 }
 async function admitLocalAtomicPart(state2, part) {
@@ -30457,7 +30896,7 @@ async function handleLocalMsg(state2, message) {
         rejectLocally(state2, localCommandRejectionV1("local.backbone-malformed", "a config facet changes by mutation, never by archive put", { bytes: message.archive.length }));
         break;
       }
-      const folder = folderBinding(state2.config);
+      const folder = archiveBinding(state2.config);
       if (folder) {
         noteArchiveImages(state2, message.references ?? []);
         await persistFolderArchive(state2, folder, message.archive, takeFolderCoverage(state2));
@@ -30483,7 +30922,7 @@ async function handleLocalMsg(state2, message) {
       setPayloadTransferPaused(state2, message.paused);
       break;
     case "externalChanged": {
-      if (folderBinding(state2.config)) void state2.revalidateFolder();
+      if (archiveBinding(state2.config)) void state2.revalidateFolder();
       break;
     }
     case "detach":
@@ -31175,8 +31614,8 @@ async function driveInboundRequest(drive) {
   const answerFor = (turn2) => {
     for (const effect of turn2.effects) {
       if (effect.tag !== "respond") continue;
-      const { respond } = wireRespondAnswer(effect);
-      if (respond.req === drive.req) return respond.result;
+      const { respond: respond2 } = wireRespondAnswer(effect);
+      if (respond2.req === drive.req) return respond2.result;
     }
     return null;
   };
@@ -31222,10 +31661,10 @@ async function driveInboundRequest(drive) {
 }
 const MAX_U64 = (1n << 64n) - 1n;
 const KEYS = ["version", "kind", "activationGeneration", "actionSequence", "operationId", "operationGeneration", "instanceId", "documentGeneration", "windowId", "windowKindId", "generationBefore", "generationAfter", "selection"];
-function record$2(value, keys) {
+function record$2(value, keys2) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("window-selection.invalid-record");
   const row = value;
-  if (Object.keys(row).length !== keys.length || keys.some((key2) => !Object.hasOwn(row, key2))) throw new Error("window-selection.invalid-fields");
+  if (Object.keys(row).length !== keys2.length || keys2.some((key2) => !Object.hasOwn(row, key2))) throw new Error("window-selection.invalid-fields");
   return row;
 }
 function u64$2(value) {
@@ -31537,14 +31976,14 @@ class ReservationActionDispatch {
           current2();
           const captured = [];
           const raw = await this.hub.lanes.invokePoll(child, events.map((event2) => ({ tag: event2.kind, val: event2.payload })), null, current2);
-          const settled = await this.hub.patches.reconcileUiPatches(raw, child, current2, null, void 0, void 0, (effect) => {
+          const settled2 = await this.hub.patches.reconcileUiPatches(raw, child, current2, null, void 0, void 0, (effect) => {
             const wire = effect;
             if (wireRespondAnswer(wire).respond.req !== req) return false;
             captured.push(structuredClone(wire));
             return true;
           });
           current2();
-          return { effects: captured, status: { tag: settled.moreWork ? "more-work" : "idle" } };
+          return { effects: captured, status: { tag: settled2.moreWork ? "more-work" : "idle" } };
         }
       });
       current2();
@@ -31890,9 +32329,9 @@ class ReservationWitnessControlTransport {
           return true;
         }
         if (decodeWitnessAbandonSettled(payload2)) {
-          const settled = control.settleFromGuest(child, payload2);
-          if (!settled) throw Error("worker witness control: foreign settlement");
-          if (settled.key.requestId === sent.key.requestId) observed.outcome = settled;
+          const settled2 = control.settleFromGuest(child, payload2);
+          if (!settled2) throw Error("worker witness control: foreign settlement");
+          if (settled2.key.requestId === sent.key.requestId) observed.outcome = settled2;
           return true;
         }
         return false;
@@ -31992,9 +32431,9 @@ class ReservationWitnessControlTransport {
     });
     assertCurrent2();
     if (!observed.settled) return null;
-    const settled = await control.settle(owner2, child, client, observed.settled);
-    if (!settled) throw Error("worker witness ACK: foreign settlement");
-    return settled;
+    const settled2 = await control.settle(owner2, child, client, observed.settled);
+    if (!settled2) throw Error("worker witness ACK: foreign settlement");
+    return settled2;
   }
 }
 class WitnessRetirementScheduler {
@@ -32004,9 +32443,9 @@ class WitnessRetirementScheduler {
   closed = false;
   session;
   transport;
-  constructor(session, transport) {
+  constructor(session, transport2) {
     this.session = session;
-    this.transport = transport;
+    this.transport = transport2;
     session.abort.signal.addEventListener("abort", () => {
       this.closed = true;
       if (this.timer !== null) clearTimeout(this.timer);
@@ -32077,9 +32516,9 @@ class WitnessPageDelivery {
   busy = false;
   session;
   transport;
-  constructor(session, transport) {
+  constructor(session, transport2) {
     this.session = session;
-    this.transport = transport;
+    this.transport = transport2;
     session.abort.signal.addEventListener("abort", () => {
       if (this.timer !== null) clearTimeout(this.timer);
       this.timer = null;
@@ -32107,10 +32546,10 @@ class WitnessPageDelivery {
         return;
       }
       for (let attempt = 0; attempt < 16 && this.transport.pageDeliveryCurrent(child); attempt++) {
-        const settled = await this.transport.acknowledgePage(owner2, child);
-        if (settled) {
+        const settled2 = await this.transport.acknowledgePage(owner2, child);
+        if (settled2) {
           if (!await this.transport.releasePageReceipt(owner2, child)) throw Error("worker witness ACK: release unavailable");
-          if (settled.outcome !== "applied") this.session.cancelWitnessReceiver(owner2);
+          if (settled2.outcome !== "applied") this.session.cancelWitnessReceiver(owner2);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -33468,6 +33907,594 @@ async function requestDocumentSocketAuthority(state2, binding) {
     }
   }
 }
+function parseArtifactHashHex(value) {
+  if (!/^[0-9a-f]{64}$/.test(value) || /^0{64}$/.test(value)) return void 0;
+  return Array.from({ length: 32 }, (_, index) => Number.parseInt(value.slice(index * 2, index * 2 + 2), 16));
+}
+const CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1 = "application/vnd.semio.canonical-checkpoint-pair.v1";
+const CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES = 16 * 1024;
+const CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES = 4 * 1024;
+const CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS = 16384;
+const CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES = 64 * 1024 * 1024;
+const CANONICAL_CHECKPOINT_PAIR_FORMAT_VERSION = 1;
+const CANONICAL_CHECKPOINT_PAIR_HEADER = 1;
+const CANONICAL_CHECKPOINT_PAIR_DATA = 2;
+const CANONICAL_CHECKPOINT_PAIR_TERMINAL = 3;
+const CANONICAL_CHECKPOINT_PAIR_PART_PACK = 1;
+const CANONICAL_CHECKPOINT_PAIR_PART_SPR = 2;
+const CANONICAL_CHECKPOINT_PAIR_TERMINAL_COMPLETE = 0;
+class CanonicalPairCursor {
+  bytes;
+  offset;
+  constructor(bytes2, offset = 0) {
+    this.bytes = bytes2;
+    this.offset = offset;
+  }
+  get exhausted() {
+    return this.offset === this.bytes.length;
+  }
+  take(length2) {
+    const end = this.offset + length2;
+    if (!Number.isSafeInteger(end) || end > this.bytes.length) throw new Error("canonical-checkpoint-pair.truncated");
+    const value = this.bytes.subarray(this.offset, end);
+    this.offset = end;
+    return value;
+  }
+  byte() {
+    return this.take(1)[0];
+  }
+  u32() {
+    const slice2 = this.take(4);
+    return (slice2[0] << 24 >>> 0) + (slice2[1] << 16) + (slice2[2] << 8) + slice2[3];
+  }
+  u64() {
+    const slice2 = this.take(8);
+    let value = 0n;
+    for (const byte of slice2) value = value << 8n | BigInt(byte);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("canonical-checkpoint-pair.capacity");
+    return Number(value);
+  }
+  hash() {
+    return Array.from(this.take(32));
+  }
+  /** #️⃣ A hash the hub refuses to publish as all-zero: an unset digest must never read as a match. */
+  digest() {
+    const hash2 = this.hash();
+    if (hash2.every((byte) => byte === 0)) throw new Error("canonical-checkpoint-pair.zero-digest");
+    return hash2;
+  }
+  text(maximum) {
+    const length2 = this.u32();
+    if (length2 > maximum) throw new Error("canonical-checkpoint-pair.oversized-text");
+    return new TextDecoder("utf-8", { fatal: true }).decode(this.take(length2));
+  }
+  frame(maximum) {
+    const length2 = this.u32();
+    if (length2 === 0 || length2 > maximum) throw new Error("canonical-checkpoint-pair.frame-length");
+    return new CanonicalPairCursor(this.take(length2));
+  }
+}
+function canonicalCheckpointPairRecordCountV1(packLength, sprLength) {
+  return Math.ceil(packLength / CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES) + Math.ceil(sprLength / CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES);
+}
+function decodeCanonicalCheckpointPairV1(input) {
+  const maximumWire = CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES + CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES + CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS * 22 + 6;
+  if (input.length > maximumWire) throw new Error("canonical-checkpoint-pair.oversized");
+  const stream = new CanonicalPairCursor(input);
+  const header = stream.frame(CANONICAL_CHECKPOINT_PAIR_HEADER_MAX_BYTES);
+  if (header.byte() !== CANONICAL_CHECKPOINT_PAIR_HEADER || header.u32() !== CANONICAL_CHECKPOINT_PAIR_FORMAT_VERSION) throw new Error("canonical-checkpoint-pair.header");
+  const scope2 = { spaceId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES), documentId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES) };
+  const descriptorDigestV1 = header.digest();
+  const activeCheckpointId = header.digest();
+  const baselineFrontier = {
+    documentId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES),
+    headEditOrdinal: header.u64(),
+    headEditId: header.text(DOCUMENT_OPEN_ID_MAX_BYTES),
+    lastCommitSeq: header.u64(),
+    chainHash: header.hash()
+  };
+  const pack = { sha256: header.digest(), byteLength: header.u64() };
+  const spr = { sha256: header.digest(), byteLength: header.u64() };
+  const aggregateSha256 = header.digest();
+  if (!header.exhausted) throw new Error("canonical-checkpoint-pair.header-trailing-bytes");
+  if (!artifactFrontierIsGenesisForV1(scope2, baselineFrontier) && !artifactFrontierIsEditedForV1(scope2, baselineFrontier)) throw new Error("canonical-checkpoint-pair.baseline-frontier");
+  if (pack.byteLength + spr.byteLength > CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES || pack.byteLength === 0 || spr.byteLength === 0) throw new Error("canonical-checkpoint-pair.pair-length");
+  const records2 = canonicalCheckpointPairRecordCountV1(pack.byteLength, spr.byteLength);
+  if (records2 > CANONICAL_CHECKPOINT_PAIR_MAX_RECORDS) throw new Error("canonical-checkpoint-pair.record-count");
+  const packBytes = new Uint8Array(pack.byteLength);
+  const sprBytes = new Uint8Array(spr.byteLength);
+  let packFilled = 0;
+  let sprFilled = 0;
+  for (let ordinal = 0; ordinal < records2; ordinal += 1) {
+    const record2 = stream.frame(CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES + 18);
+    if (record2.byte() !== CANONICAL_CHECKPOINT_PAIR_DATA) throw new Error("canonical-checkpoint-pair.record-tag");
+    const part = record2.byte();
+    if (record2.u32() !== ordinal) throw new Error("canonical-checkpoint-pair.record-ordinal");
+    const offset = record2.u64();
+    const length2 = record2.u32();
+    if (length2 === 0 || length2 > CANONICAL_CHECKPOINT_PAIR_RECORD_BYTES) throw new Error("canonical-checkpoint-pair.record-length");
+    const bytes2 = record2.take(length2);
+    if (!record2.exhausted) throw new Error("canonical-checkpoint-pair.record-trailing-bytes");
+    if (part === CANONICAL_CHECKPOINT_PAIR_PART_PACK && packFilled < pack.byteLength) {
+      if (offset !== packFilled || packFilled + length2 > pack.byteLength) throw new Error("canonical-checkpoint-pair.record-offset");
+      packBytes.set(bytes2, packFilled);
+      packFilled += length2;
+    } else if (part === CANONICAL_CHECKPOINT_PAIR_PART_SPR && packFilled === pack.byteLength) {
+      if (offset !== sprFilled || sprFilled + length2 > spr.byteLength) throw new Error("canonical-checkpoint-pair.record-offset");
+      sprBytes.set(bytes2, sprFilled);
+      sprFilled += length2;
+    } else throw new Error("canonical-checkpoint-pair.record-part");
+  }
+  const terminal = stream.frame(2);
+  if (terminal.byte() !== CANONICAL_CHECKPOINT_PAIR_TERMINAL || terminal.byte() !== CANONICAL_CHECKPOINT_PAIR_TERMINAL_COMPLETE) throw new Error("canonical-checkpoint-pair.terminal");
+  if (!stream.exhausted || packFilled !== pack.byteLength || sprFilled !== spr.byteLength) throw new Error("canonical-checkpoint-pair.incomplete");
+  return { scope: scope2, descriptorDigestV1, activeCheckpointId, baselineFrontier, pack, spr, aggregateSha256, packBytes, sprBytes };
+}
+function admitCheckpointSelectionV1(expected) {
+  const checkpointId = parseArtifactHashHex(expected.checkpointId);
+  if (!checkpointId) throw new Error("canonical-checkpoint-pair.checkpoint");
+  const descriptorDigestV1 = parseArtifactHashHex(expected.descriptorDigestV1);
+  if (!descriptorDigestV1) throw new Error("canonical-checkpoint-pair.descriptor");
+  const aggregateSha256 = parseArtifactHashHex(expected.aggregateSha256);
+  if (!aggregateSha256) throw new Error("canonical-checkpoint-pair.aggregate");
+  return { checkpointId, descriptorDigestV1, baselineFrontier: expected.baselineFrontier, aggregateSha256 };
+}
+async function reserveFolderCanonicalBootstrapMirror(state2, binding, bootstrap) {
+  const identity2 = { binding, documentId: state2.config.documentId };
+  const source = JSON.stringify({
+    schema: "semio.backbone.canonical-bootstrap-folder-mirror-reserve/v1",
+    artifactSchema: bootstrap.artifact_schema,
+    descriptorDigestV1: executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)),
+    aggregateSha256: executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)),
+    baselineFrontier: {
+      documentId: bootstrap.baseline_frontier.document_id,
+      headEditOrdinal: bootstrap.baseline_frontier.head_edit_ordinal,
+      headEditId: bootstrap.baseline_frontier.head_edit_id,
+      lastCommitSeq: bootstrap.baseline_frontier.last_commit_seq,
+      chainSha256: executionTargetHex(new Uint8Array(bootstrap.baseline_frontier.chain_hash))
+    }
+  });
+  const response = await fetchWithTimeout(
+    folderCanonicalBootstrapMirrorUrl(identity2, "reserve"),
+    { method: "POST", headers: { "content-type": "application/json" }, body: source },
+    { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal }
+  );
+  const receipt2 = response.ok ? await response.json() : null;
+  if (!response.ok || receipt2?.schema !== "semio.backbone.canonical-bootstrap-folder-mirror-owner/v1" || typeof receipt2.epoch !== "number" || !Number.isSafeInteger(receipt2.epoch) || Number(receipt2.epoch) < 1 || typeof receipt2.capability !== "string" || !/^[0-9a-f]{64}$/u.test(receipt2.capability))
+    throw new Error(`folder canonical bootstrap reserve failed (${response.status})`);
+  return { ...identity2, epoch: Number(receipt2.epoch), capability: receipt2.capability };
+}
+async function stageFolderCanonicalBootstrapMirror(state2, owner2, pack, spr) {
+  const archive = encodeDocumentArchiveBytes({ parent_pack: pack, parent_spr: spr, members: [] });
+  const response = await fetchWithTimeout(
+    folderCanonicalBootstrapMirrorUrl(owner2, "stage"),
+    { method: "PUT", headers: { ...folderCanonicalBootstrapMirrorHeaders(owner2), "content-type": "application/octet-stream" }, body: ownedArrayBuffer(archive) },
+    { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal }
+  );
+  if (!response.ok) throw new Error(`folder canonical bootstrap stage failed (${response.status})`);
+}
+async function publishFolderCanonicalBootstrapMirror(state2, owner2) {
+  const response = await fetchWithTimeout(folderCanonicalBootstrapMirrorUrl(owner2, "publish"), { method: "POST", headers: folderCanonicalBootstrapMirrorHeaders(owner2) }, { timeoutMs: FOLDER_FETCH_TIMEOUT_MS, signal: state2.docAbort.signal });
+  if (!response.ok) throw new Error(`folder canonical bootstrap publish failed (${response.status})`);
+}
+async function pollFolderOnce(state2, binding) {
+  try {
+    const held = state2.folderArchive;
+    const response = await archiveRequest(state2, binding, void 0, [], !state2.folderBootstrapped);
+    if (response.status === 204 || response.status === 404) {
+      if (state2.folderArchive !== held) return;
+      if (!state2.folderBootstrapped) emitEvent(state2, { kind: "documentArchiveAbsent" });
+      state2.folderBootstrapped = true;
+      if (held !== null) state2.folderArchive = null;
+      if (state2.status.writeFailure?.code === "folder-unreadable") {
+        resumeBlockedFolderArchive(state2, binding);
+        setStatus(state2, { writeFailure: void 0 });
+      } else if (held !== null) setStatus(state2, {});
+      seedConfigFacet(state2, null);
+      return;
+    }
+    if (!response.ok) throw archiveFailure("folder backbone read failed", response);
+    const archive = new Uint8Array(await response.arrayBuffer());
+    if (state2.folderArchive !== held) return;
+    decodeDocumentArchiveBytes(archive);
+    if (state2.follows()) state2.followedPeer = true;
+    const echo = state2.folderArchive !== null && equalByteArrays(state2.folderArchive, archive);
+    if (!echo && state2.folderBootstrapped && state2.facetBacklog.length === 0 && (binding.kind !== "browser" || state2.folderArchive !== null) && !state2.followedPeer && folderWorkUnacknowledged(state2)) {
+      setStatus(state2, { writeFailure: { code: "external-divergence" } });
+      return;
+    }
+    state2.folderArchive = archive;
+    state2.folderBootstrapped = true;
+    if (!echo) emitEvent(state2, { kind: "documentArchiveReplaced", archive });
+    resumeBlockedFolderArchive(state2, binding);
+    if (echo) resumeFollowedArchive(state2, binding);
+    if (state2.status.writeFailure?.code === "external-divergence" || state2.status.writeFailure?.code === "folder-unreadable") setStatus(state2, { writeFailure: void 0 });
+    else setStatus(state2, {});
+    if (!echo || state2.facetValue === void 0) seedConfigFacet(state2, archive);
+  } catch (error2) {
+    if (state2.docAbort.signal.aborted) return;
+    console.error("[backbone-worker] folder poll failed", state2.config.documentId, error2);
+    setStatus(state2, { writeFailure: { code: error2.saveFailureCode ?? "folder-unreadable" } });
+  }
+}
+function startSanityPolling(state2) {
+  const scheduleNext = () => {
+    if (state2.closed) return;
+    const jitterMs = SANITY_POLL_MIN_MS + Math.random() * (SANITY_POLL_MAX_MS - SANITY_POLL_MIN_MS);
+    state2.sanityPollTimer = setTimeout(tick, jitterMs);
+  };
+  const tick = () => {
+    if (state2.closed) return;
+    if (!state2.watchHealthy || state2.status.writeFailure?.code === "folder-unreadable") void state2.revalidateFolder();
+    scheduleNext();
+  };
+  scheduleNext();
+}
+let streamMuxEndpoint = null;
+function installStreamMuxEndpoint(endpoint) {
+  streamMuxEndpoint = endpoint;
+}
+function watchFolder(state2, binding) {
+  void state2.revalidateFolder();
+  if (binding.kind === "browser") {
+    browserArchiveLaneV1().watch(binding.key ?? state2.config.documentId, () => void state2.revalidateFolder(), state2.docAbort.signal);
+    return;
+  }
+  startSanityPolling(state2);
+  if (isBrowserFolderPathV1(binding.path)) {
+    const folder = sharedBrowserFolderV1(), key2 = browserDocumentKeyV1(binding.path, state2.config.documentId);
+    state2.follows = () => folder.follows(key2, state2.openClientInstanceId);
+    const stop = folder.watch(key2, () => void state2.revalidateFolder());
+    state2.docAbort.signal.addEventListener("abort", stop, { once: true });
+    state2.watchHealthy = true;
+    return;
+  }
+  streamMuxEndpoint?.open(
+    DEV_STREAM_ROUTES.backboneFolder,
+    `folder://${binding.path}`,
+    {
+      opened: (mode) => {
+        state2.watchHealthy = true;
+        if (mode === "fresh") void state2.revalidateFolder();
+      },
+      data: () => state2.revalidateFolder(),
+      end: () => {
+        state2.watchHealthy = false;
+      }
+    },
+    { signal: state2.docAbort.signal }
+  );
+}
+function emitBootstrapProgress(state2, progress2) {
+  const previous = state2.artifactBootstrapProgress.at(-1);
+  if (previous && (progress2.receivedBytes < previous.receivedBytes || progress2.receivedChunks < previous.receivedChunks)) throw new Error("artifact bootstrap progress regressed");
+  state2.artifactBootstrapProgress.push(progress2);
+  const scope2 = artifactScope(state2);
+  post({
+    kind: "artifact-bootstrap-progress",
+    documentId: state2.config.documentId,
+    clientInstanceId: state2.openClientInstanceId,
+    ...scope2 === void 0 ? {} : { scope: scope2 },
+    receivedBytes: progress2.receivedBytes,
+    totalBytes: progress2.totalBytes,
+    receivedChunks: progress2.receivedChunks,
+    totalChunks: progress2.totalChunks
+  });
+}
+function captureArtifactBootstrapOwner(state2) {
+  const config = state2.config, runtimeKey = state2.runtimeKey, socket = state2.socket, client = state2.openClientInstanceId;
+  const attempt = state2.executionTargetOpen, lease = state2.executionTargetLease, schema2 = config.schema, documentId = config.documentId;
+  const binding = hubBinding(config), spaceId = binding?.spaceId, origin = binding?.baseUrl, surface = binding?.requestedSurfaceId;
+  const installed = binding?.installedTarget === void 0 ? void 0 : structuredClone(binding.installedTarget);
+  const packSchemaHash = config.packSchemaHash?.slice(), folder = folderBinding(config)?.path, rebootstrapOwner = state2.artifactRebootstrapOwner;
+  const owner2 = {
+    assembler: null,
+    folderMirror: null,
+    deadlineMs: null,
+    deadlineTimer: null,
+    rebootstrapOwner,
+    socket,
+    assertCurrent() {
+      const current2 = hubBinding(state2.config);
+      if (state2.closed || state2.docAbort.signal.aborted || state2.artifactBootstrapOwner !== owner2 || state2.config !== config || state2.runtimeKey !== runtimeKey || artifacts.get(runtimeKey) !== state2 || state2.socket !== socket || state2.openClientInstanceId !== client || state2.executionTargetOpen !== attempt || state2.executionTargetLease !== lease || config.schema !== schema2 || config.documentId !== documentId || current2?.spaceId !== spaceId || current2?.baseUrl !== origin || current2?.requestedSurfaceId !== surface || folderBinding(config)?.path !== folder || (packSchemaHash === void 0 ? config.packSchemaHash !== void 0 : config.packSchemaHash === void 0 || !equalByteArrays(config.packSchemaHash, packSchemaHash)) || (installed === void 0 ? current2?.installedTarget !== void 0 : current2?.installedTarget === void 0 || !sameLeaseFieldsV1(current2.installedTarget, installed)) || owner2.assembler !== null && state2.artifactBootstrap !== owner2.assembler || rebootstrapOwner !== null && state2.artifactRebootstrapOwner !== rebootstrapOwner || lease !== null && !lease.live)
+        throw new Error("artifact bootstrap stale owner");
+    }
+  };
+  state2.artifactBootstrapOwner = owner2;
+  owner2.assertCurrent();
+  return owner2;
+}
+function captureArtifactRebootstrapOwner(state2) {
+  clearArtifactRebootstrapDeadline(state2, state2.artifactRebootstrapOwner);
+  const config = state2.config, runtimeKey = state2.runtimeKey, clientInstanceId = state2.openClientInstanceId, binding = hubBinding(config), spaceId = binding?.spaceId, baseUrl = binding?.baseUrl, deadlineMs = Date.now() + ARTIFACT_BOOTSTRAP_DEADLINE_MS;
+  let owner2;
+  const timer = setTimeout(() => {
+    if (state2.artifactRebootstrapOwner !== owner2 || state2.artifactRebootstrapDeadlineMs !== deadlineMs || state2.artifactRebootstrapDeadlineTimer !== timer)
+      return;
+    clearArtifactRebootstrapDeadline(state2, owner2);
+    rejectArtifactBootstrap(state2, new Error("artifact rebootstrap deadline exceeded"));
+  }, Math.max(0, deadlineMs - Date.now()));
+  owner2 = {
+    deadlineMs,
+    timer,
+    assertCurrent() {
+      const current2 = hubBinding(state2.config);
+      if (state2.closed || state2.docAbort.signal.aborted || state2.artifactRebootstrapOwner !== owner2 || state2.artifactRebootstrapDeadlineMs !== deadlineMs || state2.artifactRebootstrapDeadlineTimer !== timer || state2.config !== config || state2.runtimeKey !== runtimeKey || artifacts.get(runtimeKey) !== state2 || state2.openClientInstanceId !== clientInstanceId || current2?.spaceId !== spaceId || current2?.baseUrl !== baseUrl)
+        throw new Error("artifact rebootstrap stale owner");
+    }
+  };
+  state2.artifactRebootstrapOwner = owner2;
+  state2.artifactRebootstrapDeadlineMs = deadlineMs;
+  state2.artifactRebootstrapDeadlineTimer = timer;
+  state2.artifactRebootstrapRequired = true;
+  owner2.assertCurrent();
+  return owner2;
+}
+function armArtifactBootstrapDeadline(state2, owner2, deadlineMs) {
+  if (owner2.deadlineTimer !== null || state2.artifactBootstrapDeadlineTimer !== null) throw new Error("artifact bootstrap deadline already armed");
+  owner2.deadlineMs = deadlineMs;
+  state2.artifactBootstrapDeadlineMs = deadlineMs;
+  const timer = setTimeout(() => {
+    if (state2.artifactBootstrapOwner !== owner2 || state2.artifactBootstrap !== owner2.assembler || state2.artifactBootstrapDeadlineMs !== deadlineMs || state2.artifactBootstrapDeadlineTimer !== timer || owner2.deadlineMs !== deadlineMs || owner2.deadlineTimer !== timer)
+      return;
+    owner2.deadlineTimer = null;
+    state2.artifactBootstrapDeadlineTimer = null;
+    rejectArtifactBootstrap(state2, new Error("artifact bootstrap deadline exceeded"), owner2);
+  }, Math.max(0, deadlineMs - Date.now()));
+  owner2.deadlineTimer = timer;
+  state2.artifactBootstrapDeadlineTimer = timer;
+}
+function bootstrapControl(state2, owner2 = state2.artifactBootstrapOwner) {
+  const cancelled = () => {
+    if (state2.closed || state2.docAbort.signal.aborted) return true;
+    try {
+      owner2?.assertCurrent();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  return {
+    isCancelled: cancelled,
+    nowMs: () => Date.now(),
+    onProgress: (progress2) => {
+      if (!cancelled()) emitBootstrapProgress(state2, progress2);
+    }
+  };
+}
+function rejectArtifactBootstrap(state2, error2, owner2 = state2.artifactBootstrapOwner) {
+  if (owner2 && (state2.artifactBootstrapOwner !== owner2 || state2.artifactBootstrap !== owner2.assembler || state2.socket !== owner2.socket)) {
+    owner2.assembler?.abort();
+    if (state2.artifactBootstrapOwner === owner2 && state2.artifactBootstrap === owner2.assembler) abortArtifactBootstrap(state2);
+    if (state2.socket !== owner2.socket) owner2.socket?.close();
+    return;
+  }
+  const rebootstrapOwner = owner2?.rebootstrapOwner ?? state2.artifactRebootstrapOwner;
+  if (rebootstrapOwner !== null && state2.artifactRebootstrapOwner === rebootstrapOwner) clearArtifactRebootstrapDeadline(state2, rebootstrapOwner);
+  const failure2 = artifactBootstrapFailure(state2, error2);
+  const socket = owner2 ? owner2.socket : state2.socket;
+  abortArtifactBootstrap(state2);
+  post(failure2);
+  socket?.close();
+}
+async function requireArtifactRebootstrap(state2) {
+  state2.remoteFoldedOverLocal = false;
+  const owner2 = captureArtifactRebootstrapOwner(state2);
+  requeuePendingBatches(state2);
+  documentServices.documentRebootstrapped({ state: state2 });
+  await retireCurrentFolderCanonicalBootstrapMirror(state2);
+  if (state2.artifactRebootstrapOwner !== owner2) return;
+  owner2.assertCurrent();
+  abortArtifactBootstrap(state2);
+  dropVerifiedColdDocumentPair(state2);
+  forgetMountedDocument(state2);
+  setRemote(state2, { kind: "connecting" });
+  const scope2 = artifactScope(state2);
+  post({ kind: "artifact-rebootstrap-required", documentId: state2.config.documentId, clientInstanceId: state2.openClientInstanceId, ...scope2 === void 0 ? {} : { scope: scope2 }, message: "rebootstrap-required", retryable: true });
+  state2.socket?.close();
+}
+function validateArtifactBootstrapIdentity(state2, bootstrap, serverFrontier) {
+  if (bootstrap.artifact_schema !== state2.config.schema) throw new Error("artifact bootstrap schema mismatch");
+  if (bootstrap.baseline_frontier.document_id !== state2.config.documentId || bootstrap.required_tail_frontier.document_id !== state2.config.documentId || serverFrontier.document_id !== state2.config.documentId)
+    throw new Error("artifact bootstrap document mismatch");
+  const packSchemaHash = state2.config.packSchemaHash;
+  const configuredPackSchemaHash = packSchemaHash !== void 0 && packSchemaHash !== null && packSchemaHash.some((byte) => byte !== 0);
+  if (bootstrap.pack_schema_hash.length !== 32 || bootstrap.pack_schema_hash.every((byte) => byte === 0)) throw new Error("artifact bootstrap pack schema mismatch");
+  if (configuredPackSchemaHash && (packSchemaHash.length !== 32 || !equalByteArrays(bootstrap.pack_schema_hash, packSchemaHash))) throw new Error("artifact bootstrap pack schema mismatch");
+  if (!configuredPackSchemaHash && state2.executionTargetLease === null) throw new Error("artifact bootstrap pack schema unauthenticated");
+  if (!equalFrontiers(bootstrap.required_tail_frontier, serverFrontier)) throw new Error("artifact bootstrap required tail does not match welcome frontier");
+  const lease = state2.executionTargetLease;
+  if (lease) {
+    const fields2 = lease.fields(), checkpoint2 = fields2.checkpoint, binding = hubBinding(state2.config);
+    if (!binding || fields2.scope.spaceId !== binding.spaceId || fields2.scope.documentId !== state2.config.documentId || lease.hubOrigin !== binding.baseUrl.replace(/\/+$/u, "") || fields2.descriptorDigestV1 !== executionTargetHex(new Uint8Array(bootstrap.descriptor_hash)) || fields2.artifact.kind !== bootstrap.artifact_kind || fields2.artifact.schema !== bootstrap.artifact_schema || fields2.artifact.packSchemaHash !== executionTargetHex(new Uint8Array(bootstrap.pack_schema_hash)) || !checkpoint2 || checkpoint2.descriptorDigestV1 !== fields2.descriptorDigestV1 || checkpoint2.aggregateSha256 !== executionTargetHex(new Uint8Array(bootstrap.aggregate_hash)))
+      throw new Error("artifact bootstrap execution-target checkpoint mismatch");
+    const frontier2 = checkpoint2.baselineFrontier;
+    if (!equalFrontiers(bootstrap.baseline_frontier, { document_id: frontier2.documentId, head_edit_ordinal: frontier2.headEditOrdinal, head_edit_id: frontier2.headEditId, last_commit_seq: frontier2.lastCommitSeq, chain_hash: frontier2.chainHash }))
+      throw new Error("artifact bootstrap execution-target frontier mismatch");
+    if (lease.browserActorGrant()) lease.assertBrowserActorCurrent();
+  }
+}
+async function installArtifactBootstrap(state2, owner2, done) {
+  const assembler = owner2.assembler;
+  if (!assembler) throw new Error("artifact bootstrap missing assembler");
+  const previousPack = state2.currentPack, previousSpr = state2.currentSpr, previousFrontier = state2.frontier;
+  let pair;
+  let publishedPack = null, publishedSpr = null, coldOwner = null;
+  try {
+    owner2.assertCurrent();
+    pair = await assembler.finish(done, bootstrapControl(state2, owner2));
+    owner2.assertCurrent();
+    const folder = folderBinding(state2.config);
+    if (folder) {
+      const mirror = owner2.folderMirror;
+      if (!mirror) throw new Error("folder canonical bootstrap reservation missing");
+      try {
+        await stageFolderCanonicalBootstrapMirror(state2, mirror, pair.pack, pair.spr);
+        owner2.assertCurrent();
+        await publishFolderCanonicalBootstrapMirror(state2, mirror);
+        owner2.assertCurrent();
+        state2.canonicalFolderMirror = mirror;
+      } catch (error2) {
+        await retireFolderCanonicalBootstrapMirror(mirror);
+        if (owner2.folderMirror === mirror) owner2.folderMirror = null;
+        throw error2;
+      }
+    }
+    publishedPack = Uint8Array.from(pair.pack);
+    publishedSpr = Uint8Array.from(pair.spr);
+    state2.currentPack = publishedPack;
+    state2.currentSpr = publishedSpr;
+    state2.frontier = assembler.bootstrap.baseline_frontier;
+    const lease = state2.executionTargetLease;
+    if (lease?.fields().browserActor.kind === "closed-browser-actor") {
+      coldOwner = new VerifiedColdDocumentPair(verifiedColdDocumentPairMintToken, state2, lease, assembler.bootstrap, pair, { pack: publishedPack, spr: publishedSpr });
+      state2.verifiedColdPair = coldOwner;
+      coldOwner.assertCurrent();
+      const reservation = state2.browserActorReservation;
+      if (reservation === null) throw new Error("artifact bootstrap missing browser actor reservation");
+      const unsent = [...state2.outbox.length === 0 ? [] : [documentBackboneMessageFromDomain(state2, state2.outbox)], ...atomicHubBackbone(state2)];
+      const retainedBackbone = [...localOnlyBackboneWithin(state2, [...reservation.retainedBeforeBinding(), ...unsent]), ...unsent];
+      await reservation.installColdPair(coldOwner, retainedBackbone);
+      owner2.assertCurrent();
+      coldOwner.assertCurrent();
+    }
+    if (coldOwner === null) {
+      const archive = encodeDocumentArchiveBytes({ parent_pack: pair.pack, parent_spr: pair.spr, members: [] });
+      emitEvent(state2, { kind: "documentArchiveReplaced", archive });
+    }
+    owner2.assertCurrent();
+    if (coldOwner === null) emitLocalOnly(state2);
+    if (state2.outbox.length > 0 && coldOwner === null) {
+      emitMutationEvent(state2, [...state2.outbox]);
+      owner2.assertCurrent();
+    }
+    if (coldOwner === null) for (const message of atomicHubBackbone(state2)) emitEvent(state2, { kind: "documentBackbone", message });
+    if (owner2.rebootstrapOwner !== null) {
+      owner2.rebootstrapOwner.assertCurrent();
+      clearArtifactRebootstrapDeadline(state2, owner2.rebootstrapOwner);
+    }
+    state2.artifactRebootstrapRequired = false;
+    clearArtifactBootstrapDeadline(state2, owner2);
+    state2.artifactBootstrap = null;
+    state2.artifactBootstrapOwner = null;
+    finishCatchupIfReady(state2);
+  } catch (error2) {
+    if (state2.verifiedColdPair === coldOwner) dropVerifiedColdDocumentPair(state2);
+    if (state2.currentPack === publishedPack) {
+      publishedPack?.fill(0);
+      state2.currentPack = previousPack;
+    }
+    if (state2.currentSpr === publishedSpr) {
+      publishedSpr?.fill(0);
+      state2.currentSpr = previousSpr;
+    }
+    if (state2.currentPack === previousPack && state2.currentSpr === previousSpr) state2.frontier = previousFrontier;
+    throw error2;
+  } finally {
+    pair?.pack.fill(0);
+    pair?.spr.fill(0);
+  }
+}
+const CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS = 3e4;
+class CanonicalCheckpointPairUnavailableV1 extends Error {
+  transient;
+  status;
+  constructor(status, detail = "status") {
+    super(`canonical checkpoint pair: unavailable (${detail} ${status})`);
+    this.status = status;
+    this.transient = detail === "status" && CANONICAL_CHECKPOINT_PAIR_TRANSIENT_STATUSES.has(status);
+  }
+}
+const CANONICAL_CHECKPOINT_PAIR_TRANSIENT_STATUSES = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504]);
+function canonicalCheckpointPairRetryable(error2) {
+  return error2 instanceof CanonicalCheckpointPairUnavailableV1 && error2.transient || error2 instanceof Error && error2.message === "hub session unreachable";
+}
+async function seedColdPairFromCanonicalCheckpoint(state2, resumeToken) {
+  const binding = hubBinding(state2.config);
+  const lease = state2.executionTargetLease;
+  if (binding === null || lease === null || !lease.live) return false;
+  const fields2 = lease.fields();
+  if (fields2.browserActor.kind !== "closed-browser-actor" || state2.currentPack !== null || state2.verifiedColdPair !== null) return false;
+  const checkpoint2 = fields2.checkpoint;
+  const path = `/spaces/${encodeURIComponent(binding.spaceId)}/documents/${encodeURIComponent(state2.config.documentId)}/active-checkpoint/pair`;
+  if (!/^\/spaces\/[^/?#]+\/documents\/[^/?#]+\/active-checkpoint\/pair$/u.test(path)) throw new Error("canonical checkpoint pair: operation denied");
+  const assertCurrent2 = () => {
+    if (state2.executionTargetLease !== lease || !lease.live) throw new Error("canonical checkpoint pair: lease retired");
+  };
+  emitExecutionTargetStatus(state2, binding, "verifying", { stage: "canonical-pair", completedBytes: 0, totalBytes: 0 });
+  const response = await hubSessionFetch(
+    path,
+    { method: "GET", headers: { accept: CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1 } },
+    { timeoutMs: CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS, signal: lease.retirement, admit: () => state2.executionTargetLease === lease && lease.live }
+  );
+  if (!response.ok) throw new CanonicalCheckpointPairUnavailableV1(response.status);
+  if (response.headers.get("content-type") !== CANONICAL_CHECKPOINT_PAIR_MEDIA_TYPE_V1) throw new CanonicalCheckpointPairUnavailableV1(response.status, "media type");
+  const control = { signal: lease.retirement, deadlineAtMs: Date.now() + CANONICAL_CHECKPOINT_PAIR_REQUEST_TIMEOUT_MS, assertCurrent: assertCurrent2 };
+  const body = await readBoundedExecutionTargetBody(
+    response,
+    null,
+    CANONICAL_CHECKPOINT_PAIR_MAX_PAIR_BYTES,
+    control,
+    (completedBytes, totalBytes) => emitExecutionTargetStatus(state2, binding, "verifying", { stage: "canonical-pair", completedBytes, totalBytes })
+  );
+  assertCurrent2();
+  const pair = decodeCanonicalCheckpointPairV1(body);
+  admitCanonicalCheckpointPairV1(pair, { spaceId: binding.spaceId, documentId: state2.config.documentId }, admitCheckpointSelectionV1(checkpoint2));
+  const frontier2 = {
+    document_id: pair.baselineFrontier.documentId,
+    head_edit_ordinal: pair.baselineFrontier.headEditOrdinal,
+    head_edit_id: pair.baselineFrontier.headEditId,
+    last_commit_seq: pair.baselineFrontier.lastCommitSeq,
+    chain_hash: pair.baselineFrontier.chainHash
+  };
+  const bootstrap = {
+    format_version: 1,
+    descriptor_hash: pair.descriptorDigestV1,
+    artifact_schema: state2.config.schema,
+    artifact_kind: fields2.artifact.kind,
+    pack_schema_hash: Array.from({ length: 32 }, (_unused, index) => Number.parseInt(fields2.artifact.packSchemaHash.slice(index * 2, index * 2 + 2), 16)),
+    baseline_frontier: frontier2,
+    pack_hash: pair.pack.sha256,
+    spr_hash: pair.spr.sha256,
+    pack_length: pair.pack.byteLength,
+    spr_length: pair.spr.byteLength,
+    chunk_count: 0,
+    aggregate_hash: pair.aggregateSha256,
+    required_tail_frontier: frontier2,
+    inline: { pack: Array.from(pair.packBytes), spr: Array.from(pair.sprBytes) }
+  };
+  pair.packBytes.fill(0);
+  pair.sprBytes.fill(0);
+  await startArtifactBootstrap(state2, bootstrap, resumeToken, frontier2);
+  return true;
+}
+async function startArtifactBootstrap(state2, bootstrap, resumeToken, serverFrontier) {
+  abortArtifactBootstrap(state2);
+  dropVerifiedColdDocumentPair(state2);
+  state2.artifactBootstrapProgress = [];
+  validateArtifactBootstrapIdentity(state2, bootstrap, serverFrontier);
+  const owner2 = captureArtifactBootstrapOwner(state2);
+  let assembler;
+  try {
+    state2.pendingResumeToken = resumeToken;
+    state2.requiredTailFrontier = bootstrap.required_tail_frontier;
+    const deadlineMs = Date.now() + ARTIFACT_BOOTSTRAP_DEADLINE_MS;
+    assembler = new ArtifactBootstrapAssembler(bootstrap, bootstrap.descriptor_hash, DEFAULT_ARTIFACT_BOOTSTRAP_LIMITS, deadlineMs, bootstrapControl(state2, owner2));
+    owner2.assertCurrent();
+    owner2.assembler = assembler;
+    state2.artifactBootstrap = assembler;
+    armArtifactBootstrapDeadline(state2, owner2, deadlineMs);
+    const folder = folderBinding(state2.config);
+    if (folder) {
+      owner2.folderMirror = await reserveFolderCanonicalBootstrapMirror(state2, folder, bootstrap);
+      owner2.assertCurrent();
+    }
+    if (bootstrap.inline !== null) await installArtifactBootstrap(state2, owner2, null);
+  } catch (error2) {
+    assembler?.abort();
+    rejectArtifactBootstrap(state2, error2, owner2);
+  }
+}
 async function reserveDocumentBrowserActorChild(state2) {
   const lease = documentBrowserActorLease(state2);
   if (lease.fields().browserActor.kind === "none") return null;
@@ -33739,9 +34766,9 @@ function durableOutbox({ factory, locks, blobs }) {
   }
   async function clear(user) {
     return transact("readwrite", async (store2) => {
-      const keys = await request(store2.index("user").getAllKeys(user));
-      for (const key2 of keys) await request(store2.delete(key2));
-      return keys.length;
+      const keys2 = await request(store2.index("user").getAllKeys(user));
+      for (const key2 of keys2) await request(store2.delete(key2));
+      return keys2.length;
     });
   }
   async function count(user) {
@@ -33801,6 +34828,12 @@ async function adopt(state2, replayed) {
     setStatus(state2, { writeFailure: { code: "edit-not-stored" } });
     return [];
   });
+  if (beyondReplayV1(records2)) {
+    const channel = new BroadcastChannel(UNREPLAYED_CHANNEL_V1);
+    channel.postMessage({ document: state2.config.documentId });
+    channel.close();
+    return { singles: [], edits: [] };
+  }
   const held = records2.filter((record2) => record2.payload.localOnly === true);
   for (const record2 of held) {
     state2.localOnly.set(record2.id, record2.payload.exact);
@@ -33825,7 +34858,7 @@ async function restore(state2, replayed) {
   await adopt(state2, replayed);
 }
 async function restoreFolderOutbox(state2) {
-  if (!outbox() || folderBinding(state2.config) === null) return;
+  if (!outbox() || archiveBinding(state2.config) === null) return;
   bind(state2, "local");
   while (!state2.folderBootstrapped && !state2.docAbort.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 25));
   if (state2.docAbort.signal.aborted) return;
@@ -33833,6 +34866,106 @@ async function restoreFolderOutbox(state2) {
   emitLocalOnly(state2);
   if (singles.length) emitEvent(state2, { kind: "documentBackbone", message: documentBackboneMessageFromDomain(state2, singles) });
   for (const message of edits.flatMap(atomicEditBackbone)) emitEvent(state2, { kind: "documentBackbone", message });
+}
+async function applyAckCorrection(state2, withdrawn, replacement) {
+  if (withdrawn.length === 0) return;
+  const retraction = encodeBackboneMessage({ kind: "retract", mutationIds: [...withdrawn] }), reservation = state2.browserActorReservation;
+  if (reservation !== null) {
+    if (replacement !== null) {
+      await requireArtifactRebootstrap(state2);
+      return;
+    }
+    try {
+      await reservation.receiveBackbone(retraction);
+    } catch (error2) {
+      console.error("[backbone-worker] the browser actor child refused a retraction; reopening from the last confirmed state", state2.config.documentId, error2);
+      requestDocumentActorRecoveryV1(state2, "inbound-frame");
+    }
+    return;
+  }
+  if (hubBinding(state2.config)) emitEvent(state2, { kind: "documentBackbone", message: retraction });
+  if (replacement !== null) emitMutationEvent(state2, [replacement]);
+}
+function queuedDependents(state2, refused) {
+  const gone = new Set(refused);
+  const dependents = /* @__PURE__ */ new Set();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const envelope of state2.outbox) {
+      const exact2 = state2.exactLocalEnvelopes.get(envelope)?.envelope;
+      if (dependents.has(envelope) || !(exact2?.dependencies ?? envelope.deps ?? []).some((dependency) => gone.has(dependency))) continue;
+      dependents.add(envelope);
+      gone.add(exact2?.mutation_id ?? envelope.id);
+      grew = true;
+    }
+  }
+  return state2.outbox.filter((envelope) => dependents.has(envelope));
+}
+async function handleAck(state2, batchId, stages) {
+  for (const stage of stages) {
+    if (typeof stage !== "object" || !("Applied" in stage)) continue;
+    const sent = state2.pendingBatches.get(batchId);
+    state2.pendingBatches.delete(batchId);
+    if (!sent) continue;
+    const outcome = stage.Applied.outcome;
+    if (typeof outcome === "object" && "Rejected" in outcome && hubTransientApplyRefusalV1(outcome.Rejected.messages)) {
+      resendAfterTransientRefusal(state2, sent);
+      continue;
+    }
+    if (typeof outcome === "object" && "Rejected" in outcome && refusedForMissingBlobs(outcome.Rejected.messages)) {
+      forgetHeldImages(state2, sent);
+      returnToOutboxFront(state2, sent);
+      continue;
+    }
+    noteImagesAccepted(state2);
+    const withdrawn = outcome === "Accepted" ? [] : [...refusedBatchWithdrawal(state2, sent)];
+    const dependents = queuedDependents(state2, withdrawn);
+    withdrawn.push(...refusedBatchWithdrawal(state2, dependents));
+    const settled2 = [...sent, ...dependents];
+    state2.outbox = state2.outbox.filter((envelope) => !dependents.includes(envelope));
+    releaseDocumentBackboneOwnership(state2, settled2);
+    const settledIds = new Set(settled2.map((envelope) => envelope.id));
+    state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settledIds.has(envelope.id));
+    let ackOutcome;
+    let reorder = false;
+    if (outcome === "Accepted") {
+      if (state2.transientRefusal?.timer != null) clearTimeout(state2.transientRefusal.timer);
+      state2.transientRefusal = null;
+      ackOutcome = { kind: "accepted" };
+      reorder = state2.remoteFoldedOverLocal && state2.pendingMutations.length === 0 && documentAwaitsBrowserActor(state2);
+    } else if ("Transformed" in outcome) {
+      await applyAckCorrection(state2, withdrawn, fromWireEnvelope(outcome.Transformed.envelope));
+      ackOutcome = { kind: "transformed" };
+    } else {
+      await applyAckCorrection(state2, withdrawn, null);
+      ackOutcome = hubCommandRejectionV1(outcome.Rejected);
+    }
+    setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+    emitEvent(state2, { kind: "commandOutcome", batchId, outcome: ackOutcome });
+    if (reorder) await requireArtifactRebootstrap(state2);
+  }
+  flushMutationsToHubIfReady(state2);
+}
+function settleCommittedEnvelopes(state2, committedIds) {
+  const committed = new Set(committedIds);
+  const settled2 = /* @__PURE__ */ new Set();
+  const keep = (envelope) => {
+    if (!committed.has(state2.exactLocalEnvelopes.get(envelope)?.envelope.mutation_id ?? envelope.id)) return true;
+    settled2.add(envelope);
+    return false;
+  };
+  state2.outbox = state2.outbox.filter(keep);
+  for (const [batchId, batch] of [...state2.pendingBatches]) {
+    const kept = batch.filter(keep);
+    if (kept.length === 0) state2.pendingBatches.delete(batchId);
+    else state2.pendingBatches.set(batchId, kept);
+  }
+  for (const row of takeCommittedAtomicHubRows(state2, committed)) settled2.add(row);
+  if (settled2.size === 0) return;
+  releaseDocumentBackboneOwnership(state2, [...settled2]);
+  state2.pendingMutations = state2.pendingMutations.filter((envelope) => !settled2.has(envelope));
+  setStatus(state2, { pendingMutations: state2.pendingMutations.length });
+  flushMutationsToHubIfReady(state2);
 }
 async function handleHubFrame(state2, frame2, presenceCandidate = null, sourceSocket = null, commandBatch = null) {
   if (sourceSocket !== null && state2.socket !== sourceSocket) return;
@@ -34526,7 +35659,7 @@ const settlingDocuments = /* @__PURE__ */ new Set();
 async function settleDocumentForRoleV1(request2) {
   const { scope: scope2, clientInstanceId, requestId: requestId2 } = request2;
   const key2 = JSON.stringify([scope2.spaceId, scope2.documentId, clientInstanceId]);
-  const answer = (settled) => post({ kind: "document-settled", scope: scope2, clientInstanceId, requestId: requestId2, settled });
+  const answer = (settled2) => post({ kind: "document-settled", scope: scope2, clientInstanceId, requestId: requestId2, settled: settled2 });
   if (settlingDocuments.has(key2) || settlingDocuments.size >= DOCUMENT_CHECK_IN_CAPACITY) return answer(false);
   settlingDocuments.add(key2);
   try {
@@ -34962,6 +36095,89 @@ async function recordPreferenceLaneChange(requestId2, schema2, mutation) {
     post({ kind: "preference-lane-failed", requestId: requestId2, code, retryable: directoryCommandErrorIsTransient(code) });
   }
 }
+function createTsCloseEndpointV1(ports) {
+  const lanes = /* @__PURE__ */ new WeakMap();
+  const laneFor = (state2) => {
+    const known = lanes.get(state2);
+    if (known) return known;
+    const lane = { pending: /* @__PURE__ */ new Set() };
+    lanes.set(state2, lane);
+    return lane;
+  };
+  function admit2(state2, work) {
+    const lane = laneFor(state2);
+    if (lane.closing) return false;
+    const task = Promise.withResolvers();
+    lane.pending.add(task.promise);
+    void task.promise.then(() => lane.pending.delete(task.promise));
+    try {
+      void Promise.resolve(work()).then(() => task.resolve(true), () => task.resolve(false));
+    } catch {
+      task.resolve(false);
+    }
+    return true;
+  }
+  function prepare(address2) {
+    const { documentId, spaceId, clientInstanceId } = address2;
+    const state2 = ports.lookup(documentId, spaceId);
+    const post2 = (status) => ports.post({ ...address2, kind: "closeReceipt", status });
+    const stillOwned = () => state2 !== void 0 && ports.lookup(documentId, spaceId) === state2 && ports.client(state2) === clientInstanceId;
+    if (state2 === void 0 || !stillOwned()) {
+      post2("stale");
+      return;
+    }
+    const lane = laneFor(state2);
+    if (lane.closing) {
+      if (lane.closing.address.requestId !== address2.requestId) post2("stale");
+      else if (lane.closing.ready) post2("ready");
+      return;
+    }
+    const closing = { address: address2, ready: false };
+    lane.closing = closing;
+    const settle = async () => {
+      const completed = await Promise.all(lane.pending);
+      if (!stillOwned()) return "stale";
+      if (!completed.every((result2) => result2)) return "unsaved";
+      try {
+        return await ports.settle(state2) ? "ready" : "unsaved";
+      } catch {
+        return "unsaved";
+      }
+    };
+    void settle().then((result2) => {
+      if (lane.closing !== closing) return;
+      const status = stillOwned() ? result2 : "stale";
+      if (status === "ready") closing.ready = true;
+      else delete lane.closing;
+      post2(status);
+    });
+  }
+  function invalidate(state2) {
+    const lane = laneFor(state2), closing = lane.closing;
+    if (!closing) return;
+    delete lane.closing;
+    ports.post({ kind: "closeReceipt", ...closing.address, status: "unsaved" });
+  }
+  function finish(address2, commit) {
+    const state2 = ports.lookup(address2.documentId, address2.spaceId);
+    const lane = state2 === void 0 ? void 0 : lanes.get(state2), closing = lane?.closing;
+    const matching = state2 !== void 0 && ports.client(state2) === address2.clientInstanceId && closing?.address.requestId === address2.requestId;
+    let status = "stale";
+    if (matching && (!commit || closing.ready)) {
+      delete lane.closing;
+      if (commit) {
+        try {
+          ports.close(state2);
+          status = "closed";
+        } catch {
+          status = "unsaved";
+        }
+      } else status = "cancelled";
+    }
+    ports.post({ kind: "closeReceipt", ...address2, status });
+  }
+  return { admit: admit2, prepare, invalidate, cancel: (address2) => finish(address2, false), commit: (address2) => finish(address2, true) };
+}
 function openArtifact(request2) {
   const config = request2;
   const hub = hubBinding(config);
@@ -34970,28 +36186,8 @@ function openArtifact(request2) {
   const channel = new BroadcastChannel(`semio-doc-${runtimeKey}`);
   const state2 = newArtifactState(config, runtimeKey, channel, request2.clientInstanceId ?? crypto.randomUUID());
   artifacts.set(runtimeKey, state2);
-  channel.onmessage = async (messageEvent) => {
-    const value = messageEvent.data;
-    if (typeof value === "object" && value !== null && !Array.isArray(value) && value.kind === "documentBackbone" && value.message instanceof Uint8Array) {
-      const parsed = parseDocumentBackboneTransportMessage(value.message);
-      if (parsed.kind === "atomic-part") {
-        if (hub !== null) throw new Error("atomic backbone: Hub binding does not admit grouped history");
-        const sealed = await localAtomicDocumentFrames(state2, parsed, "incoming");
-        for (const message of sealed?.frames ?? []) {
-          emitEvent(state2, { kind: "documentBackbone", message });
-        }
-        return;
-      }
-      if (parsed.envelopes.length > 0 && parsed.envelopes.every((envelope) => envelope.document_id === state2.config.documentId)) emitEvent(state2, { kind: "documentBackbone", message: parsed.message });
-      return;
-    }
-    const envelopes = value;
-    if (Array.isArray(envelopes) && envelopes.length > 0) {
-      foldRemoteConfigFacet(state2, envelopes);
-      emitEvent(state2, { kind: "remoteMutations", envelopes });
-    }
-  };
-  const folder = folderBinding(config);
+  listenToPeers(state2);
+  const folder = archiveBinding(config);
   if (!folder) seedConfigFacet(state2, null);
   if (folder) {
     state2.revalidateFolder = latestWins(() => pollFolderOnce(state2, folder));
@@ -35007,7 +36203,61 @@ function openArtifact(request2) {
   }
   emitEvent(state2, { kind: "status", ...state2.status });
 }
-const documentExecutionOwners = /* @__PURE__ */ new Map();
+function listenToPeers(state2) {
+  const noteStoredScope = (ids) => {
+    if (archiveBinding(state2.config) !== null) notePeerEdits(state2, ids);
+  };
+  state2.channel.onmessage = async (messageEvent) => {
+    const value = messageEvent.data;
+    if (typeof value === "object" && value !== null && value.kind === "stored") {
+      releaseStoredPeerEdits(state2, value.ids, (covered) => acknowledgeStoredFolderMutationsV1(state2, covered));
+      return;
+    }
+    if (typeof value === "object" && value !== null && !Array.isArray(value) && value.kind === "documentBackbone" && value.message instanceof Uint8Array) {
+      const parsed = parseDocumentBackboneTransportMessage(value.message);
+      if (parsed.kind === "atomic-part") {
+        if (hubBinding(state2.config) !== null) throw new Error("atomic backbone: Hub binding does not admit grouped history");
+        const sealed = await localAtomicDocumentFrames(state2, parsed, "incoming");
+        noteStoredScope(sealed?.envelopes.map((envelope) => envelope.mutation_id) ?? []);
+        for (const message of sealed?.frames ?? []) {
+          emitEvent(state2, { kind: "documentBackbone", message });
+        }
+        return;
+      }
+      if (parsed.envelopes.length > 0 && parsed.envelopes.every((envelope) => envelope.document_id === state2.config.documentId)) {
+        noteStoredScope(parsed.envelopes.map((envelope) => envelope.mutation_id));
+        emitEvent(state2, { kind: "documentBackbone", message: parsed.message });
+      }
+      return;
+    }
+    const envelopes = value;
+    if (Array.isArray(envelopes) && envelopes.length > 0) {
+      noteStoredScope(envelopes.map((envelope) => envelope.id));
+      foldRemoteConfigFacet(state2, envelopes);
+      emitEvent(state2, { kind: "remoteMutations", envelopes });
+    }
+  };
+}
+const documentExecutionOwners = /* @__PURE__ */ new Map(), closeArchiveAvailable = (state2) => {
+  const binding = archiveBinding(state2.config), failure2 = state2.status.writeFailure;
+  return binding !== null && state2.folderArchive !== null && !folderWorkUnacknowledged(state2) && (failure2 === void 0 || failure2.code === "browser-follower" && binding.kind === "browser" && state2.pendingMutations.length === 0);
+};
+bindHubPayloadTransportV1({
+  request: (state2, path, init) => hubSessionFetch(path, init, { timeoutMs: 3e4, signal: state2.docAbort.signal }),
+  reject: (state2, batchId, error2) => {
+    handleAck(state2, batchId, [{ Applied: { outcome: { Rejected: { reason: String(error2), messages: [] } } } }]);
+  }
+});
+const closeEndpoint = createTsCloseEndpointV1({
+  lookup: artifactState,
+  client: (state2) => state2.openClientInstanceId,
+  settle: async (state2) => archiveBinding(state2.config) !== null && await settleFolderArchive(state2, 1e4) && closeArchiveAvailable(state2),
+  close: (state2) => {
+    if (!closeArchiveAvailable(state2)) throw Error("document close: archive is no longer settled");
+    closeArtifactRuntime(state2.runtimeKey);
+  },
+  post
+});
 function validDocumentOpeningAttemptId(value) {
   return typeof value == "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
 }
@@ -35043,6 +36293,11 @@ function dispatchBackboneWorkerRequest(request2, host, typescriptDispatch = hand
     }
     const hub = hubBinding(request2), openedRequest = { ...request2, clientInstanceId };
     documentExecutionOwners.set(runtimeKey, { owner: next2, documentId: request2.documentId, clientInstanceId, ...hub === null ? {} : { spaceId: hub.spaceId } }), typescriptDispatch(openedRequest);
+    return;
+  }
+  if (request2.kind === "prepareClose" || request2.kind === "cancelClose" || request2.kind === "commitClose") {
+    const runtimeKey = ownedDocumentRuntimeKey(request2.documentId, request2.spaceId), current2 = runtimeKey === null ? void 0 : documentExecutionOwners.get(runtimeKey);
+    current2 === void 0 || current2.clientInstanceId !== request2.clientInstanceId ? post({ ...request2, kind: "closeReceipt", status: "stale" }) : current2.owner === "rust" ? post({ ...request2, kind: "closeReceipt", status: "unsaved" }) : (typescriptDispatch(request2), request2.kind === "commitClose" && artifactState(request2.documentId, request2.spaceId) === void 0 && documentExecutionOwners.get(runtimeKey) === current2 && documentExecutionOwners.delete(runtimeKey));
     return;
   }
   if (request2.kind === "send" || request2.kind === "close") {
@@ -35101,9 +36356,30 @@ function handleTsRequest(request2) {
     case "close":
       closeArtifactFlushed(request2.documentId, request2.spaceId, request2.clientInstanceId);
       break;
+    case "prepareClose":
+      {
+        const { kind: _kind, ...address2 } = request2;
+        closeEndpoint.prepare(address2);
+      }
+      break;
+    case "cancelClose":
+      {
+        const { kind: _kind, ...address2 } = request2;
+        closeEndpoint.cancel(address2);
+      }
+      break;
+    case "commitClose":
+      {
+        const { kind: _kind, ...address2 } = request2;
+        closeEndpoint.commit(address2);
+      }
+      break;
     case "send": {
       const state2 = artifactState(request2.documentId, request2.spaceId);
-      state2 && request2.clientInstanceId === state2.openClientInstanceId && handleLocalMsg(state2, request2.message);
+      if (state2 && request2.clientInstanceId === state2.openClientInstanceId) {
+        const work = () => handleLocalMsg(state2, request2.message);
+        closeEndpoint.admit(state2, work) || (closeEndpoint.invalidate(state2), closeEndpoint.admit(state2, work));
+      }
       break;
     }
     case "directory-open":

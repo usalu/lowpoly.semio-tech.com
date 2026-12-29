@@ -234,10 +234,19 @@ function shardTurnDriveSteps(grantWallMs, guestTurnCostMs) {
   return Math.max(1, Math.min(DRIVE_STEP_CEILING, Math.floor(grantWallMs / guestTurnCostMs)));
 }
 
+const SHARD_TURN_AWAITING_DRIVE_MS = 4;
+
+// ⏳️ How long a drive pumps: its granted slice, and no longer than the awaiting bound while a started job is out.
+function shardTurnAwaitedDriveBudgetMs(budgetMs, awaitsHost) {
+  return awaitsHost ? Math.min(budgetMs, SHARD_TURN_AWAITING_DRIVE_MS) : budgetMs;
+}
+
 function shardTurnDriveBudgetMs(grantWallMs, guestTurnCostMs) {
   if (!Number.isFinite(grantWallMs) || grantWallMs <= 0) return Math.max(0, guestTurnCostMs);
   return Math.max(grantWallMs, guestTurnCostMs);
 }
+
+// ⏳️ The started jobs of an actor are kept by the message handler, which sees them start, finish and cancel.
 
 // 📬️ ONE macrotask, so a message the host already posted is DELIVERED before the drive takes its next
 // step. Without it `hostInputSeq` could never move mid-drive: an `await` settles on the microtask
@@ -372,19 +381,20 @@ class ShardCoreModules {
   constructor(compile) {
     this.compile = compile;
   }
-  acquire(holder, url, seed) {
-    let entry = this.entries.get(url);
+  acquire(holder, url, seed, memoryBytes = null) {
+    const key = `${memoryBytes}:${url}`;
+    let entry = this.entries.get(key);
     if (entry === void 0) {
       if (seed === void 0)
         this.compilations += 1;
-      const created = { module: seed === void 0 ? this.compile(url) : Promise.resolve(seed), ready: seed, holders: new Set };
+      const created = { url, memoryBytes, module: seed === void 0 ? this.compile(url, memoryBytes) : Promise.resolve(seed), ready: seed, holders: new Set };
       created.module.then((module) => {
         created.ready = module;
       }, () => {
-        if (this.entries.get(url) === created)
-          this.entries.delete(url);
+        if (this.entries.get(key) === created)
+          this.entries.delete(key);
       });
-      this.entries.set(url, created);
+      this.entries.set(key, created);
       entry = created;
     }
     entry.holders.add(holder);
@@ -392,23 +402,23 @@ class ShardCoreModules {
   }
   release(holder) {
     const released = [];
-    for (const [url, entry] of this.entries) {
+    for (const [key, entry] of this.entries) {
       if (!entry.holders.delete(holder) || entry.holders.size > 0)
         continue;
-      this.entries.delete(url);
-      released.push(url);
+      this.entries.delete(key);
+      released.push(entry.url);
     }
     return released;
   }
-  seeds() {
+  seeds(memoryBytes = null) {
     const seeds = [];
-    for (const [url, entry] of this.entries)
-      if (entry.ready !== void 0)
-        seeds.push([url, entry.ready]);
+    for (const entry of this.entries.values())
+      if (entry.memoryBytes === memoryBytes && entry.ready !== void 0)
+        seeds.push([entry.url, entry.ready]);
     return seeds;
   }
-  holders(url) {
-    return this.entries.get(url)?.holders.size ?? 0;
+  holders(url, memoryBytes = null) {
+    return this.entries.get(`${memoryBytes}:${url}`)?.holders.size ?? 0;
   }
 }
 async function trackBootDownload(url, request, channel) {
@@ -447,79 +457,252 @@ async function trackBootDownload(url, request, channel) {
   });
   return new Response(counted, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
-const setWasmMemoryMaximum = function setWasmMemoryMaximumV1(module, maximumBytes) {
+const grantWasmMemoryStream = function grantWasmMemoryStreamV1(source, maximumBytes) {
   const pages = maximumBytes / 65536;
   if (!Number.isSafeInteger(pages) || pages < 1 || pages > 65536)
     throw Error("guest-memory.maximum-invalid");
-  const read = (at) => {
-    let value = 0, scale = 1, next = at;
-    for (;; ) {
-      const byte = module[next++];
-      if (byte === void 0 || next - at > 5)
-        throw Error("guest-memory.module-invalid");
-      value += (byte & 127) * scale;
-      if (byte < 128)
-        return [value, next];
-      scale *= 128;
+  const reader = source.getReader();
+  let chunk = new Uint8Array(0), offset = 0, closed = !1;
+  const hasByte = async () => {
+    while (offset === chunk.length) {
+      const result = await reader.read();
+      if (result.done)
+        return !1;
+      chunk = result.value;
+      offset = 0;
     }
+    return !0;
+  }, byte = async () => {
+    if (!await hasByte())
+      throw Error("guest-memory.module-invalid");
+    return chunk[offset++];
+  }, read = async (next, encoding) => {
+    let value = 0;
+    for (let index = 0;index < 5; index++) {
+      const part = await next();
+      encoding?.push(part);
+      if (index === 4 && part > 15)
+        break;
+      value += (part & 127) * 128 ** index;
+      if (part < 128)
+        return value;
+    }
+    throw Error("guest-memory.module-invalid");
   }, write = (value) => {
-    const out = [];
+    const bytes = [];
     do {
-      const byte = value % 128;
+      const part = value % 128;
       value = Math.floor(value / 128);
-      out.push(value > 0 ? byte | 128 : byte);
+      bytes.push(part + (value > 0 ? 128 : 0));
     } while (value > 0);
-    return out;
+    return bytes;
   };
-  for (let at = 8;at < module.length; ) {
-    const id = module[at], [size, body] = read(at + 1), end = body + size;
-    if (id !== 5) {
-      at = end;
-      continue;
+  async function* forward(remaining) {
+    while (remaining > 0) {
+      if (!await hasByte()) {
+        if (remaining === 1 / 0)
+          return;
+        throw Error("guest-memory.module-invalid");
+      }
+      const size = Math.min(remaining, chunk.length - offset), slice = chunk.subarray(offset, offset + size);
+      offset += size;
+      remaining -= size;
+      yield slice;
     }
-    const [count, first] = read(body), section = write(count);
-    let cursor = first, changed = !1;
-    for (let index = 0;index < count; index += 1) {
-      const flags = module[cursor], [minimum, afterMinimum] = read(cursor + 1);
-      if (flags > 1)
-        throw Error("guest-memory.memory-kind-unsupported");
-      const [maximum, next] = flags === 1 ? read(afterMinimum) : [null, afterMinimum];
-      if (minimum > pages)
-        throw Error("guest-memory.minimum-exceeds-grant");
-      changed ||= maximum !== pages;
-      section.push(1, ...write(minimum), ...write(pages));
-      cursor = next;
-    }
-    if (!changed)
-      return module;
-    const head = [5, ...write(section.length), ...section], rewritten = new Uint8Array(at + head.length + module.length - end);
-    rewritten.set(module.subarray(0, at));
-    rewritten.set(head, at);
-    rewritten.set(module.subarray(end), at + head.length);
-    return rewritten;
   }
-  return module;
+  async function* rewrite() {
+    yield* forward(8);
+    while (await hasByte()) {
+      const id = chunk[offset++], header = [id];
+      let remaining = await read(byte, header);
+      if (id !== 5) {
+        yield Uint8Array.from(header);
+        yield* forward(remaining);
+        continue;
+      }
+      const memoryByte = () => {
+        if (remaining-- === 0)
+          throw Error("guest-memory.module-invalid");
+        return byte();
+      }, count = await read(memoryByte), limits = write(count);
+      for (let index = 0;index < count; index++) {
+        const flags = await memoryByte();
+        if (flags !== 0 && flags !== 1)
+          throw Error("guest-memory.memory-kind-unsupported");
+        const minimum = await read(memoryByte), maximum = flags === 1 ? await read(memoryByte) : 65536;
+        if (maximum < minimum || maximum > 65536)
+          throw Error("guest-memory.module-invalid");
+        if (minimum > pages)
+          throw Error("guest-memory.minimum-exceeds-grant");
+        limits.push(1, ...write(minimum), ...write(pages));
+      }
+      if (remaining !== 0)
+        throw Error("guest-memory.module-invalid");
+      yield Uint8Array.from([5, ...write(limits.length)]);
+      yield Uint8Array.from(limits);
+      yield* forward(1 / 0);
+      return;
+    }
+  }
+  const output = rewrite(), close = async (reason) => {
+    if (closed)
+      return;
+    closed = !0;
+    try {
+      await reader.cancel(reason);
+    } finally {
+      reader.releaseLock();
+    }
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const next = await output.next();
+        if (closed)
+          return;
+        if (next.done) {
+          closed = !0;
+          reader.releaseLock();
+          controller.close();
+        } else
+          controller.enqueue(next.value);
+      } catch (error) {
+        await close(error).catch(() => {
+          return;
+        });
+        throw error;
+      }
+    },
+    cancel: close
+  });
 };
-const coreMemoryGrants = new Map();
-function createPackedCoreLoaderV1(policy) {
+const compilePublishedCoreModule = async function compilePublishedCoreModuleV1(response, url, memoryBytes, grantMemory) {
+  if (!response.ok || !response.body)
+    throw Error("Component core fetch failed (" + response.status + "): " + url);
+  const reader = response.body.getReader(), prefix = [];
+  let ended = !1;
+  const cancel = async (reason) => {
+    if (ended)
+      return;
+    ended = !0;
+    try {
+      await reader.cancel(reason);
+    } finally {
+      reader.releaseLock();
+    }
+  }, read = async () => {
+    try {
+      const next = await reader.read();
+      if (next.done && !ended) {
+        ended = !0;
+        reader.releaseLock();
+      }
+      return next;
+    } catch (error) {
+      await cancel(error).catch(() => {
+        return;
+      });
+      throw error;
+    }
+  };
+  let first, second;
+  while (second === void 0 && !ended) {
+    const { value } = await read();
+    if (!value?.length)
+      continue;
+    prefix.push(value);
+    if (first === void 0) {
+      first = value[0];
+      second = value[1];
+    } else
+      second = value[0];
+  }
+  const replay = new ReadableStream({
+    start(controller) {
+      for (const chunk of prefix.splice(0))
+        controller.enqueue(chunk);
+    },
+    async pull(controller) {
+      if (ended) {
+        controller.close();
+        return;
+      }
+      const next = await read();
+      if (next.done)
+        controller.close();
+      else
+        controller.enqueue(next.value);
+    },
+    cancel
+  });
+  try {
+    const body = first === 31 && second === 139 ? replay.pipeThrough(new DecompressionStream("gzip")) : replay, wasm = memoryBytes === void 0 ? body : grantMemory(body, memoryBytes);
+    return await WebAssembly.compileStreaming(new Response(wasm, { headers: { "content-type": "application/wasm" } }));
+  } catch (error) {
+    await cancel(error).catch(() => {
+      return;
+    });
+    throw error;
+  }
+};
+function createPackedCoreLoaderV1(policy, scope, assetRoot = "/") {
   const running = new Set;
-  let channel, manifest;
+  let channel, writes = 0, pruning = !1;
+  const manifests = new Map;
   function fault(code, part, cause) {
     return Object.assign(Error("packed-core." + code + (part ? ": " + part : ""), { cause }), { code, part });
   }
-  async function readManifest(coreUrl) {
-    const url = new URL("/" + policy.manifestFile, coreUrl);
+  async function readManifest(url) {
     if (url.protocol !== "http:" && url.protocol !== "https:")
       return null;
-    const response = await fetch(url.href, { cache: "no-cache" });
-    if (response.status === 404 || !(response.headers.get("content-type") ?? "").includes("json"))
+    const signal = AbortSignal.timeout(policy.stallMs), response = await fetch(url.href, { cache: "no-cache", signal }).catch((error) => {
+      throw fault("network", policy.manifestFile, error);
+    });
+    if (response.status === 404)
       return null;
     if (!response.ok)
       throw fault("network", policy.manifestFile);
-    const value = await response.json();
+    if (!(response.headers.get("content-type") ?? "").includes("json"))
+      return null;
+    const value = await response.json().catch((error) => {
+      throw fault(error instanceof SyntaxError ? "corrupt" : "network", policy.manifestFile, error);
+    });
     if (value?.schema !== policy.manifestSchema || !Array.isArray(value.files))
       throw fault("corrupt", policy.manifestFile);
-    return { url, files: value.files };
+    return value.files;
+  }
+  function interruptible(work, signal, timeout) {
+    return new Promise((resolve, reject) => {
+      let timer;
+      const finish = () => {
+        signal.removeEventListener("abort", abort);
+        if (timer !== void 0)
+          clearTimeout(timer);
+      }, abort = () => {
+        finish();
+        reject(signal.reason);
+      };
+      if (signal.aborted) {
+        work.catch(() => {
+          return;
+        });
+        abort();
+        return;
+      }
+      signal.addEventListener("abort", abort, { once: !0 });
+      if (timeout !== void 0)
+        timer = setTimeout(() => {
+          finish();
+          reject(Error("cache timeout"));
+        }, timeout);
+      work.then((value) => {
+        finish();
+        resolve(value);
+      }, (error) => {
+        finish();
+        reject(error);
+      });
+    });
   }
   async function verified(bytes, part) {
     if (!globalThis.crypto?.subtle)
@@ -528,9 +711,9 @@ function createPackedCoreLoaderV1(policy) {
     return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("") === part.sha256;
   }
   function listen() {
-    if (channel || typeof BroadcastChannel !== "function")
+    if (channel || !scope || typeof BroadcastChannel !== "function")
       return;
-    channel = new BroadcastChannel(policy.channel);
+    channel = new BroadcastChannel(policy.channel + ":" + scope);
     channel.onmessage = (event) => {
       if (event.data?.kind === "cancel")
         for (const controller of running)
@@ -538,10 +721,20 @@ function createPackedCoreLoaderV1(policy) {
     };
   }
   async function compileEntry(base, entry, controller, compile, collected) {
-    const { signal } = controller, cache = typeof caches > "u" ? null : await caches.open(policy.cachePrefix + entry.sha256).catch(() => null);
-    let stage = "loading", loadedBytes = 0, unpackedBytes = 0, reportedAt = 0, failure;
+    const { signal } = controller;
+    let cacheUsable = !0;
+    const optional = async (work) => {
+      try {
+        return await interruptible(work, signal, Math.min(policy.stallMs, policy.cacheReadMs));
+      } catch (error) {
+        signal.throwIfAborted();
+        cacheUsable = !1;
+        return;
+      }
+    };
+    let cache, stage = "loading", loadedBytes = 0, unpackedBytes = 0, reportedAt = 0, failure;
     const report = (force, code, part) => {
-      if (!force && Date.now() - reportedAt < 100)
+      if (signal.aborted && stage !== "cancelled" || !force && Date.now() - reportedAt < 100)
         return;
       reportedAt = Date.now();
       channel?.postMessage({ kind: "load", file: entry.path, stage, loadedBytes, totalBytes: entry.encodedBytes, unpackedBytes, sizeBytes: entry.bytes, code, part });
@@ -563,15 +756,17 @@ function createPackedCoreLoaderV1(policy) {
       }), readPart = async (part) => {
         const url = new URL(part.path.split("/").map(encodeURIComponent).join("/"), base);
         url.searchParams.set("h", part.sha256.slice(0, 32));
-        const hit = await cache?.match(url.href);
+        const cacheKey = new URL("/" + policy.cachePrefix + encodeURIComponent(part.sha256), base).href, hit = cache && cacheUsable ? await optional(cache.match(cacheKey)) : void 0;
         if (hit) {
-          const kept = new Uint8Array(await hit.arrayBuffer());
-          if (await verified(kept, part)) {
-            loadedBytes += kept.length;
-            report(!1);
-            return kept;
+          const held = await optional(hit.arrayBuffer());
+          if (held?.byteLength === part.bytes) {
+            const kept = new Uint8Array(held);
+            if (await verified(kept, part)) {
+              loadedBytes += kept.length;
+              report(!1);
+              return kept;
+            }
           }
-          await cache.delete(url.href);
         }
         const bytes = new Uint8Array(part.bytes);
         let filled = 0, reached = 0, idle = 0, refetched = !1;
@@ -620,9 +815,14 @@ function createPackedCoreLoaderV1(policy) {
           }
           if (overflow || filled === part.bytes) {
             if (!overflow && await verified(bytes, part)) {
-              await cache?.put(url.href, new Response(bytes)).catch(() => {
-                return;
-              });
+              if (cache && cacheUsable && writes < policy.parallelParts) {
+                writes += 1;
+                cache.put(cacheKey, new Response(bytes)).catch(() => {
+                  return;
+                }).finally(() => {
+                  writes -= 1;
+                });
+              }
               return bytes;
             }
             if (refetched)
@@ -668,6 +868,8 @@ function createPackedCoreLoaderV1(policy) {
         }
       }, { highWaterMark: 0 }).pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TransformStream({
         transform(chunk, stream) {
+          if (chunk.byteLength > entry.bytes - unpackedBytes)
+            throw failure = fault("corrupt", entry.path);
           unpackedBytes += chunk.byteLength;
           report(!1);
           stream.enqueue(chunk);
@@ -680,7 +882,7 @@ function createPackedCoreLoaderV1(policy) {
         }
       }));
       try {
-        return await use(unpacked);
+        return await interruptible(use(unpacked), signal);
       } finally {
         halt.abort();
         signal.removeEventListener("abort", drop);
@@ -697,13 +899,14 @@ function createPackedCoreLoaderV1(policy) {
       return bytes;
     };
     try {
+      cache = typeof caches > "u" ? void 0 : await optional(caches.open(policy.cachePrefix + entry.sha256));
       let module;
       try {
         module = await unpack((unpacked) => compile(new Response(unpacked, { headers: { "Content-Type": "application/wasm" } })));
       } catch (error) {
         if (!collected || failure || signal.aborted)
           throw error;
-        module = await collected(await unpack(collect));
+        module = await interruptible(collected(await unpack(collect)), signal);
       }
       signal.throwIfAborted();
       stage = "ready";
@@ -726,25 +929,54 @@ function createPackedCoreLoaderV1(policy) {
   }
   return {
     async load(coreUrl, compile, collected) {
-      manifest ??= readManifest(coreUrl);
-      const listed = await manifest.catch((error) => {
-        manifest = void 0;
-        throw error;
-      });
-      if (!listed)
+      const core = new URL(coreUrl), base = new URL(assetRoot, core), directory = decodeURIComponent(base.pathname), path = decodeURIComponent(core.pathname);
+      if (!path.startsWith(directory))
         return null;
-      const path = decodeURIComponent(new URL(coreUrl).pathname), entry = listed.files.find((file) => "/" + file.path === path);
-      if (!entry)
-        return null;
+      const relativePath = path.slice(directory.length);
       listen();
       const controller = new AbortController;
       running.add(controller);
+      let started = !1, entry;
       try {
-        const run = () => compileEntry(listed.url, entry, controller, compile, collected), module = typeof navigator < "u" && navigator.locks ? await navigator.locks.request(policy.cachePrefix + entry.sha256, run) : await run();
-        await prune(listed.files).catch(() => {
-          return;
-        });
+        const url = new URL(policy.manifestFile, base), key = url.href;
+        let manifest = manifests.get(key);
+        if (!manifest) {
+          manifest = readManifest(url).catch((error) => {
+            manifests.delete(key);
+            throw error;
+          });
+          manifests.set(key, manifest);
+        }
+        const files = await interruptible(manifest, controller.signal);
+        if (!files)
+          return null;
+        entry = files.find((file) => file.path === relativePath);
+        if (!entry)
+          return null;
+        const found = entry, run = () => {
+          started = !0;
+          return compileEntry(url, found, controller, compile, collected);
+        }, unguarded = (refusal) => !controller.signal.aborted && refusal.name === "SecurityError" ? run() : Promise.reject(refusal);
+        channel?.postMessage({ kind: "load", file: entry.path, stage: "loading", loadedBytes: 0, totalBytes: entry.encodedBytes, unpackedBytes: 0, sizeBytes: entry.bytes });
+        const module = typeof navigator < "u" && navigator.locks ? await navigator.locks.request(policy.cachePrefix + entry.sha256, { signal: controller.signal }, run).catch(unguarded) : await run();
+        if (!pruning) {
+          pruning = !0;
+          prune(files).catch(() => {
+            return;
+          }).finally(() => {
+            pruning = !1;
+          });
+        }
         return module;
+      } catch (error) {
+        if (!started && controller.signal.aborted) {
+          if (entry)
+            channel?.postMessage({ kind: "load", file: entry.path, stage: "cancelled", loadedBytes: 0, totalBytes: entry.encodedBytes, unpackedBytes: 0, sizeBytes: entry.bytes, code: "cancelled" });
+          throw fault("cancelled");
+        }
+        if (!entry && error instanceof Error && "code" in error && (error.code === "network" || error.code === "corrupt"))
+          channel?.postMessage({ kind: "load", file: relativePath, stage: "failed", loadedBytes: 0, totalBytes: 0, unpackedBytes: 0, sizeBytes: 0, code: error.code, part: policy.manifestFile });
+        throw error;
       } finally {
         running.delete(controller);
       }
@@ -754,36 +986,75 @@ function createPackedCoreLoaderV1(policy) {
     }
   };
 }
-const packedCores = createPackedCoreLoaderV1({"manifestFile":"🧾️packed.json","manifestSchema":"semio.web.packed-files/v1","channel":"semio.packed-load.v1","cachePrefix":"semio-packed/","partBytes":8388608,"parallelParts":3,"attempts":5,"retryDelayMs":500,"stallMs":30000,"minimumPackedBytes":1048576,"hostFileBytes":100000000,"hostSiteBytes":1000000000});
-const coreModules = new ShardCoreModules(async (url) => {
-  const memoryBytes = coreMemoryGrants.get(url);
-  const compile = memoryBytes === undefined ? (bytes) => WebAssembly.compileStreaming(bytes) : async (bytes) => WebAssembly.compile(setWasmMemoryMaximum(new Uint8Array(await bytes.arrayBuffer()), memoryBytes));
-  const packed = await packedCores.load(url, compile, memoryBytes === undefined ? (bytes) => WebAssembly.compile(bytes) : undefined);
+const shardLocation = self.location?.href;
+const shardAssetRoot = shardLocation && /^https?:/.test(shardLocation) ? new URL("../../", shardLocation).pathname : "/";
+const packedCores = createPackedCoreLoaderV1({"manifestFile":"🧾️packed.json","manifestSchema":"semio.web.packed-files/v1","channel":"semio.packed-load.v1","cachePrefix":"semio-packed/","partBytes":8388608,"parallelParts":3,"attempts":5,"retryDelayMs":500,"stallMs":30000,"cacheReadMs":100,"minimumPackedBytes":1048576,"hostFileBytes":100000000,"hostSiteBytes":1000000000}, self.name?.startsWith("semio-packed:") ? self.name.slice("semio-packed:".length) : undefined, shardAssetRoot);
+const coreModules = new ShardCoreModules(async (url, grant) => {
+  const memoryBytes = grant ?? undefined;
+  const compile = (bytes) => memoryBytes === undefined
+    ? WebAssembly.compileStreaming(bytes)
+    : compilePublishedCoreModule(bytes, url, memoryBytes, grantWasmMemoryStream);
+  const address = new URL(url);
+  const packed = typeof self.__semioRoutes === "function" ? null : await packedCores.load(url, compile, memoryBytes === undefined ? (bytes) => WebAssembly.compile(bytes) : undefined);
   if (packed !== null) return packed;
   const response = await trackBootDownload(url, fetch(url), "semio.boot-progress");
-  const gzipped = new URL(url).pathname.endsWith(".wasm.gz.bin");
+  const gzipped = address.pathname.endsWith(".wasm.gz.bin");
   if (!gzipped && memoryBytes === undefined) return WebAssembly.compileStreaming(response);
-  if (!response.ok || !response.body) throw new Error("Component core fetch failed (" + response.status + "): " + url);
-  const bytes = new Response(gzipped ? response.body.pipeThrough(new DecompressionStream("gzip")) : response.body, { headers: { "Content-Type": "application/wasm" } });
-  return compile(bytes);
+  const source = gzipped && response.ok && response.body ? new Response((function boundedCoreInputV1(input) {
+  const reader = input.getReader();
+  let remainder = new Uint8Array, cancelled = !1;
+  return new ReadableStream({
+    async pull(controller) {
+      if (remainder.byteLength === 0)
+        try {
+          const next = await reader.read();
+          if (cancelled)
+            return;
+          if (next.done) {
+            reader.releaseLock();
+            controller.close();
+            return;
+          }
+          remainder = next.value;
+        } catch (error) {
+          if (!cancelled)
+            reader.releaseLock();
+          throw error;
+        }
+      const count = Math.min(16384, remainder.byteLength);
+      controller.enqueue(remainder.subarray(0, count));
+      remainder = count < remainder.byteLength ? remainder.subarray(count) : new Uint8Array;
+    },
+    async cancel(reason) {
+      cancelled = !0;
+      remainder = new Uint8Array;
+      try {
+        await reader.cancel(reason);
+      } finally {
+        reader.releaseLock();
+      }
+    }
+  }, { highWaterMark: 0 });
+})(response.body)) : response;
+  return compilePublishedCoreModule(source, url, memoryBytes, grantWasmMemoryStream);
 });
 const coreModuleHolder = (actorId, activationGeneration) => actorId + "#" + activationGeneration;
 function actorCoreModules(actorId, activationGeneration, seeds, memoryBytes) {
   const holder = coreModuleHolder(actorId, activationGeneration);
   const seeded = new Map(Array.isArray(seeds) ? seeds : []);
   return async (url) => {
-    if (typeof memoryBytes === "number") coreMemoryGrants.set(url, memoryBytes);
-    const module = await coreModules.acquire(holder, url, seeded.get(url));
+    const module = await coreModules.acquire(holder, url, seeded.get(url), memoryBytes ?? null);
     self.postMessage({ kind: "core-module", actorId, activationGeneration, url, module });
     return module;
   };
 }
 
-async function loadActor(actorId, activationGeneration, moduleUrl, component, originalAdmission, seeds, guestTrace, memoryBytes) {
+async function loadActor(actorId, activationGeneration, moduleUrl, component, originalAdmission, seeds, guestTrace, memoryBytes, adoption) {
   if (typeof activationGeneration !== "bigint" || activationGeneration <= lastActivationGeneration || activationGeneration > 0xffffffffffffffffn) throw new Error("actor-close.invalid-activation-generation");
   if (actors.has(actorId) || activatingActors.has(actorId)) throw new Error("actor-close.activation-already-owned");
   lastActivationGeneration = activationGeneration;
   activatingActors.add(actorId);
+  adoption.accepted = true;
   try {
     // 🫀️ The three await boundaries of the longest turn this worker ever runs: the dynamic import
     // (network fetch + WebAssembly.compile + instantiate, all opaque inside one await) and the guest's
@@ -796,7 +1067,13 @@ async function loadActor(actorId, activationGeneration, moduleUrl, component, or
     const bridge = await import(/* @vite-ignore */ moduleUrl);
     faultPhase = "instantiate";
     postBeat("module-ready");
-    const api = await bridge.createActorApi(actorId, activationGeneration, originalAdmission, operationClockUs, { receipt: receipt => self.postMessage({ kind: "original-turn-receipt", actorId, activationGeneration, receipt }), hold: refusal => self.postMessage({ kind: "original-producer-held", actorId, activationGeneration, operation: originalAdmission.operation, generation: originalAdmission.generation, refusal }), succeed: () => requestSuccession(actorId, activationGeneration, originalAdmission) }, actorCoreModules(actorId, activationGeneration, seeds, memoryBytes), component, guestTrace);
+    const acquireOriginal = () => {
+      if (!adoption.open || adoption.adopted) throw new Error("original-bootstrap.activation-acquisition-unavailable");
+      adoption.adopted = true;
+      return { admission: originalAdmission, returned: { receipt: receipt => self.postMessage({ kind: "original-turn-receipt", actorId, activationGeneration, receipt }), hold: refusal => self.postMessage({ kind: "original-producer-held", actorId, activationGeneration, operation: originalAdmission.operation, generation: originalAdmission.generation, refusal }), succeed: () => requestSuccession(actorId, activationGeneration, originalAdmission) } };
+    };
+    const api = await bridge.createActorApi(actorId, activationGeneration, acquireOriginal, operationClockUs, actorCoreModules(actorId, activationGeneration, seeds, memoryBytes), component, guestTrace);
+    if (!adoption.adopted) throw new Error("original-bootstrap.admission-not-adopted");
     faultPhase = "actor-ready";
     postBeat("actor-ready");
     const entry = { api, moduleUrl, component, activationGeneration, pendingAssets: [] };
@@ -806,6 +1083,7 @@ async function loadActor(actorId, activationGeneration, moduleUrl, component, or
     coreModules.release(coreModuleHolder(actorId, activationGeneration));
     throw failure;
   } finally {
+    adoption.open = false;
     activatingActors.delete(actorId);
   }
 }
@@ -960,9 +1238,11 @@ self.addEventListener("message", async (event) => {
   faultActorId = actorId;
   let leaveTurn;
   let requestActor;
+  let adoption;
   try {
     if (kind === "activate") {
-      const entry = await loadActor(actorId, msg.activationGeneration, msg.moduleUrl, msg.component ?? null, msg.originalAdmission, msg.coreModules, msg.guestTrace === true, msg.memoryBytes);
+      adoption = { accepted: false, adopted: false, open: true };
+      const entry = await loadActor(actorId, msg.activationGeneration, msg.moduleUrl, msg.component ?? null, msg.originalAdmission, msg.coreModules, msg.guestTrace === true, msg.memoryBytes, adoption);
       entry.pendingAssets = msg.assets ?? [];
       reply(requestId, undefined);
       return;
@@ -996,6 +1276,12 @@ self.addEventListener("message", async (event) => {
         timings.guestEnteredAtEpochMs = hopEpochNow();
         // 🧩️ A reactor turn admits at most ONE event (reactor.wit poll); the host sends every event as its own crossing (the lifecycle ui-acknowledgements do), so a batch is a host defect.
         if (admitted.length > 1) throw new Error("actor-poll.event-count: a crossing carries at most one event; send each event as its own crossing");
+        const originalDriveSource = actor.api.originalSource;
+        const grantWallMs = Number(msg.budget.wallMs);
+        const awaited = actor.awaitedJobs ?? (actor.awaitedJobs = new Set());
+        for (const event of msg.events ?? []) if (event.kind === "job-completed") awaited.delete(String(event.payload.job));
+        const grantedUntilUs = originalDriveSource.operationClockUs() + BigInt(Math.ceil(shardTurnAwaitedDriveBudgetMs(shardTurnDriveBudgetMs(grantWallMs, GUEST_TURN_COST_MS), awaited.size > 0) * 1000));
+        const driveDeadline = grantedUntilUs < originalDriveSource.deadlineUs ? grantedUntilUs : originalDriveSource.deadlineUs;
         let result = await actor.api.poll(admitted, msg.commandPage, undefined, msg.budget);
         // 🚚️ THE worker-owned MoreWork drive. A `more-work` answer that carried nothing is not a
         // message for the host — it is the guest asking to be pumped, and in the browser the host
@@ -1010,15 +1296,11 @@ self.addEventListener("message", async (event) => {
         // `shardTurnDriveSteps`/`shardTurnDriveBudgetMs` — the wall the host GRANTED for this
         // crossing divided by what one turn MEASURES — never from the reactor's own 8 ms executor
         // slice, which is smaller than one whole turn and therefore admitted no further turn at all.
-        const originalDriveSource = actor.api.originalSource;
-        const remainingUs = originalDriveSource.deadlineUs - originalDriveSource.operationClockUs();
-        const grantWallMs = Number(remainingUs > 0n ? remainingUs : 0n) / 1000;
         // 🚚️ The WALL bounds this drive; `DRIVE_STEP_CEILING` is the hard backstop against an
         // unbounded loop, and `shardTurnDriveSteps` is the grant's derived EXPECTATION, reported so
         // the host can read what one crossing was meant to cover.
         const driveSteps = DRIVE_STEP_CEILING;
         const driveExpectedSteps = shardTurnDriveSteps(grantWallMs, GUEST_TURN_COST_MS);
-        const driveDeadline = originalDriveSource.deadlineUs;
         let drivePolls = 0;
         const heldCommand = !msg.commandPage;
         let driveStopped = shardTurnStatusTag(result) === "more-work" ? (shardTurnCarriesNothing(result, heldCommand) ? (msg.batched === true ? "batched" : "") : "carried") : "idle";
@@ -1056,6 +1338,7 @@ self.addEventListener("message", async (event) => {
         break;
       }
       case "startJob":
+        (actor.awaitedJobs ?? (actor.awaitedJobs = new Set())).add(String(msg.job));
         await actor.api.startJob(msg.job, msg.jobKind, msg.input);
         reply(requestId, undefined);
         break;
@@ -1067,6 +1350,7 @@ self.addEventListener("message", async (event) => {
         break;
       }
       case "cancelJob":
+        actor.awaitedJobs?.delete(String(msg.job));
         reply(requestId, await actor.api.cancelJob(msg.job));
         break;
       case "takeSegmentedDownloadChunk": {
@@ -1134,12 +1418,15 @@ self.addEventListener("message", async (event) => {
     // it is a yield the client replays, so it never reaches `onActorTrap`.
     const retryableLifecycle = kind === "turn" && retryableLifecycleTurn(error, msg.events, msg.commandPage);
     if (retryableLifecycle) console.log(`shard worker: retryable lifecycle deadline on ${faultPhase} for actor ${actorId}; receipt retained, replaying next tick`);
-    else reportWorkerFault("handler", error, null);
+    else if (error?.refusedTurn !== true) reportWorkerFault("handler", error, null);
     const terminalActor = !retryableLifecycle && (kind === "turn" || kind === "frame") && requestActor && actors.get(actorId) === requestActor && requestActor.activationGeneration === msg.activationGeneration && requestActor.api.isTerminalPollError?.(error)
       ? { actorId, activationGeneration: requestActor.activationGeneration }
       : undefined;
     if (terminalActor) requestActor.terminalPoll = true;
     replyError(requestId, error, msg.events, retryableLifecycle, terminalActor);
+    if (kind === "activate" && adoption && !adoption.adopted && typeof msg.originalAdmission?.operation === "bigint" && typeof msg.originalAdmission?.generation === "bigint") {
+      self.postMessage({ kind: "original-activation-unadopted", requestId, actorId, activationGeneration: msg.activationGeneration, operation: msg.originalAdmission.operation, generation: msg.originalAdmission.generation });
+    }
     if ((terminalActor || isGuestTrap(error) || (!requestActor?.disposeRequested && requestActor?.api.originalSource?.nativeRefusal !== undefined)) && requestActor && actors.get(actorId) === requestActor && !requestActor.trapped) {
       requestActor.trapped = true;
       self.postMessage({ kind: "trap", actorId, activationGeneration: requestActor.activationGeneration, message: String(error.message) });

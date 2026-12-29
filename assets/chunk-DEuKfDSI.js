@@ -1,11 +1,142 @@
+const $defs$3 = { "PluginCatalogIdV1": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$" }, "PluginCatalogTextsV1": { "maxItems": 128 }, "PluginCatalogTargetV1": { "properties": { "tags": { "maxItems": 256, "items": { "maxLength": 256, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" } } } } };
+const schema$5 = {
+  $defs: $defs$3,
+  "x-semio-admission": { "maxJsonBytes": 2097152, "maxEdges": 4096, "maxWork": 65536, "maxRows": 512, "maxDurationMs": 3e4, "schemes": ["http:", "https:"] }
+};
+const PLUGIN_CATALOG_POLICY_V1 = Object.freeze(schema$5["x-semio-admission"]);
+const idPattern$1 = new RegExp(schema$5.$defs.PluginCatalogIdV1.pattern, "u");
+const tagContract = schema$5.$defs.PluginCatalogTargetV1.properties.tags;
+const tagPattern = new RegExp(tagContract.items.pattern, "u");
+const refused = (detail) => {
+  throw new Error(`plugin-catalog-invalid: ${detail}`);
+};
+function admitPluginCatalogV1(input, control) {
+  const policy = PLUGIN_CATALOG_POLICY_V1;
+  for (const [value, maximum] of [[control.maxBytes, policy.maxJsonBytes], [control.maxRows, policy.maxRows], [control.maxEdges, policy.maxEdges], [control.maxWork, policy.maxWork]]) if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) return refused("finite authority");
+  if (typeof control.now !== "function" || typeof control.cancelled !== "function" || typeof control.progress !== "function" || !Number.isFinite(control.deadlineMs)) return refused("execution authority");
+  const start = control.now();
+  if (!Number.isFinite(start) || control.deadlineMs - start > policy.maxDurationMs) return refused("deadline authority");
+  let work = 0, edges = 0, completed = 0;
+  const check = (units = 1) => {
+    if (control.cancelled()) return refused("cancelled");
+    const now = control.now();
+    if (!Number.isFinite(now) || now >= control.deadlineMs) return refused("deadline");
+    work += units;
+    if (work > control.maxWork) return refused("work credits");
+  };
+  const object2 = (value, keys, required2 = keys) => {
+    check();
+    if (!value || typeof value !== "object" || Array.isArray(value)) return refused("row shape");
+    const row = value;
+    const names2 = Object.keys(row);
+    if (names2.length > keys.length || names2.some((key) => !keys.includes(key)) || required2.some((key) => !Object.hasOwn(row, key))) return refused("row fields");
+    return row;
+  };
+  const string = (value, identity = false, maximum = identity ? 256 : 2048) => {
+    check();
+    if (typeof value !== "string" || value.length === 0 || value.length > maximum * 2) return refused("string length");
+    check(value.length);
+    if ([...value].length > maximum || identity && !idPattern$1.test(value)) return refused("string fields");
+    return value;
+  };
+  const list = (value, identity = false) => {
+    check();
+    if (!Array.isArray(value) || value.length > schema$5.$defs.PluginCatalogTextsV1.maxItems) return refused("edge count");
+    edges += value.length;
+    if (edges > control.maxEdges) return refused("edge credits");
+    const result2 = value.map((item) => string(item, identity));
+    if (new Set(result2).size !== result2.length) return refused("duplicate edge");
+    return Object.freeze(result2);
+  };
+  check();
+  const root = object2(input, ["version", "targets", "hosts", "playgrounds"]);
+  if (root.version !== 1) return refused("version");
+  const groups = [root.targets, root.hosts, root.playgrounds];
+  if (groups.some((group) => !Array.isArray(group) || group.length > control.maxRows)) return refused("row count");
+  const total = groups.reduce((count, group) => count + group.length, 0);
+  if (total > control.maxRows) return refused("row credits");
+  const next = () => {
+    check();
+    control.progress({ completed: ++completed, total, work });
+    check();
+  };
+  const identities = /* @__PURE__ */ new Set(), urls = /* @__PURE__ */ new Set();
+  const targets = root.targets.map((value) => {
+    const row = object2(value, ["pluginId", "wasmOut", "moduleUrl", "role", "dependsOn", "contributes", "consumes", "activationEvents", "capabilities", "extends", "tags"], ["pluginId", "wasmOut", "moduleUrl", "role", "dependsOn", "contributes", "consumes", "activationEvents", "capabilities"]);
+    const pluginId = string(row.pluginId, true), moduleUrl = string(row.moduleUrl, false, 4096);
+    if (identities.has(pluginId)) return refused("duplicate plugin identity");
+    let url;
+    try {
+      url = new URL(moduleUrl);
+    } catch {
+      return refused("module URL");
+    }
+    if (!policy.schemes.includes(url.protocol) || url.username || url.password || !url.hostname || url.pathname.endsWith("/") || url.href !== moduleUrl || urls.has(moduleUrl)) return refused("module URL authority");
+    if (row.role !== "plugin" && row.role !== "extension") return refused("role");
+    identities.add(pluginId);
+    urls.add(moduleUrl);
+    const dependsOn = list(row.dependsOn, true), parent = row.role === "extension" ? string(row.extends, true) : void 0;
+    if (row.role === "plugin" && row.extends !== void 0 || parent !== void 0 && dependsOn[0] !== parent) return refused("extension parent identity");
+    const tags2 = row.tags === void 0 ? void 0 : list(row.tags);
+    if (tags2 && (tags2.length > tagContract.maxItems || tags2.some((tag) => tag.length > tagContract.items.maxLength || !tagPattern.test(tag)))) return refused("plugin tags");
+    const target = Object.freeze({ pluginId, moduleUrl, wasmOut: string(row.wasmOut), role: row.role, dependsOn, capabilities: list(row.capabilities), ...parent === void 0 ? {} : { extends: parent }, contributes: list(row.contributes), consumes: list(row.consumes), activationEvents: list(row.activationEvents), ...tags2 === void 0 ? {} : { tags: tags2 } });
+    next();
+    return target;
+  });
+  for (const row of targets) for (const dependency of row.dependsOn) {
+    check();
+    if (!identities.has(dependency)) return refused("missing dependency identity");
+  }
+  const hostIds = /* @__PURE__ */ new Set();
+  const hosts = root.hosts.map((value) => {
+    const row = object2(value, ["pluginId", "landingAppId", "hostAppId"]), pluginId = string(row.pluginId, true);
+    if (!identities.has(pluginId) || hostIds.has(pluginId)) return refused("host owner identity");
+    hostIds.add(pluginId);
+    const result2 = Object.freeze({ pluginId, landingAppId: string(row.landingAppId, true), hostAppId: string(row.hostAppId, true) });
+    next();
+    return result2;
+  });
+  const names = /* @__PURE__ */ new Set();
+  const playgrounds = root.playgrounds.map((value) => {
+    const row = object2(value, ["variant", "pluginId", "guests", "aliases", "app"], ["variant", "pluginId", "aliases"]);
+    const pluginId = string(row.pluginId, true), variant = string(row.variant, true), aliases = list(row.aliases);
+    const guests = row.guests === void 0 ? void 0 : list(row.guests, true);
+    if (!identities.has(pluginId) || guests?.some((guest) => !identities.has(guest))) return refused("playground owner identity");
+    for (const name of [variant, ...aliases]) {
+      check();
+      if (names.has(name) || identities.has(name) && name !== pluginId) return refused("ambiguous playground identity");
+      names.add(name);
+    }
+    const result2 = Object.freeze({ pluginId, variant, aliases, ...guests === void 0 ? {} : { guests }, ...row.app === void 0 ? {} : { app: string(row.app) } });
+    next();
+    return result2;
+  });
+  const result = Object.freeze({ version: 1, targets: Object.freeze(targets), hosts: Object.freeze(hosts), playgrounds: Object.freeze(playgrounds) });
+  check();
+  if (new TextEncoder().encode(JSON.stringify(result)).byteLength > control.maxBytes) return refused("byte credits");
+  check();
+  if (total === 0) {
+    control.progress({ completed: 0, total: 0, work });
+    check();
+  }
+  return result;
+}
+function pluginCatalogV1(rows) {
+  const targets = new Map(rows.targets.map((row) => [row.pluginId, row]));
+  const moduleUrl = (id2, role) => {
+    const row = targets.get(id2);
+    return row?.role === role ? row.moduleUrl : refused(`module ${id2} is absent`);
+  };
+  return Object.freeze({ plugins: Object.freeze(rows.targets.filter((row) => row.role === "plugin")), extensions: Object.freeze(rows.targets.filter((row) => row.role === "extension")), hosts: rows.hosts, playgrounds: rows.playgrounds, moduleUrl: (id2) => moduleUrl(id2, "plugin"), extensionModuleUrl: (id2) => moduleUrl(id2, "extension") });
+}
 const definitions = { "DirectTileTemplateV1": { "maxLength": 4096, "pattern": "^https://(?=[^\\s]*\\{z\\})(?=[^\\s]*\\{x\\})(?=[^\\s]*\\{y\\})[^\\s]+$" }, "TileProxyTransportLimitsV1": { "default": { "tileBytes": 2097152, "templateBytes": 262144, "requestMs": 3e4, "templateTtlMs": 6048e5, "zoomCeiling": 30, "missTtlMs": 6e4, "errorTtlMs": 5e3, "negativeEntries": 4096, "retryAfterMs": 3e5, "upstreamConcurrency": 6, "upstreamQueue": 1024 } } };
-const schema$1 = {
+const schema$4 = {
   definitions
 };
-const TILE_PROXY_TRANSPORT_LIMITS_V1 = Object.freeze({ ...schema$1.definitions.TileProxyTransportLimitsV1.default });
-const directTileTemplate = new RegExp(schema$1.definitions.DirectTileTemplateV1.pattern, "u");
+const TILE_PROXY_TRANSPORT_LIMITS_V1 = Object.freeze({ ...schema$4.definitions.TileProxyTransportLimitsV1.default });
+const directTileTemplate = new RegExp(schema$4.definitions.DirectTileTemplateV1.pattern, "u");
 function isDirectTileTemplateV1(value) {
-  return typeof value === "string" && value.length <= schema$1.definitions.DirectTileTemplateV1.maxLength && directTileTemplate.test(value);
+  return typeof value === "string" && value.length <= schema$4.definitions.DirectTileTemplateV1.maxLength && directTileTemplate.test(value);
 }
 function readPublishedPageOrigins() {
   let raw;
@@ -31,9 +162,9 @@ function readDirectRoutes() {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("SEMIO_DIRECT_ROUTES must be a route map");
   return Object.freeze(parsed);
 }
-function directRouteTile(path, routes = readDirectRoutes(), base = readRuntimeBasePath()) {
+function directRouteTile(path, routes2 = readDirectRoutes(), base = readRuntimeBasePath()) {
   const local = base !== "/" && path.startsWith(base) ? path.slice(base.length - 1) : path;
-  for (const [route, row] of Object.entries(routes)) {
+  for (const [route, row] of Object.entries(routes2)) {
     if (!local.startsWith(`${route}/`)) continue;
     const tile = /^\/(\{z\}|\d+)\/(\{x\}|\d+)\/(\{y\}|\d+)\.\w+(?:[?#].*)?$/u.exec(local.slice(route.length));
     if (tile) return { ...row, z: tile[1], x: tile[2], y: tile[3] };
@@ -41,8 +172,8 @@ function directRouteTile(path, routes = readDirectRoutes(), base = readRuntimeBa
   return void 0;
 }
 const tileUrl = (template, { z, x, y }) => template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-function directRouteUrl(path, routes = readDirectRoutes(), base = readRuntimeBasePath()) {
-  const tile = directRouteTile(path, routes, base);
+function directRouteUrl(path, routes2 = readDirectRoutes(), base = readRuntimeBasePath()) {
+  const tile = directRouteTile(path, routes2, base);
   return tile && isDirectTileTemplateV1(tile.upstream) && !(Number(tile.z) > tile.maxZoom) ? tileUrl(tile.upstream, tile) : void 0;
 }
 async function readTileTemplate(fetcher, endpoint, cache) {
@@ -123,6 +254,7 @@ function runtimeBasePath(documentBaseUri, moduleUrl, production = false) {
 }
 let lastBaseUri, lastBasePath = "/";
 const RUNTIME_BASE_META = "semio-runtime-base";
+const RUNTIME_ASSET_ROUTES_META = "semio-runtime-assets";
 function readRuntimeBasePath() {
   const page = globalThis.document;
   const stated = page?.querySelector?.(`meta[name="${RUNTIME_BASE_META}"]`)?.getAttribute("content");
@@ -147,9 +279,9 @@ function belowRuntimeBase(path, pathname, base) {
   const prefix = base.slice(0, -1);
   return base === "/" || pathname === prefix || pathname.startsWith(base) ? path : `${prefix}${path}`;
 }
-function publishedPageUrl(path, origins = readPublishedPageOrigins(), base = readRuntimeBasePath(), routes = readDirectRoutes()) {
+function publishedPageUrl(path, origins = readPublishedPageOrigins(), base = readRuntimeBasePath(), routes2 = readDirectRoutes()) {
   if (!path.startsWith("/") || path.startsWith("//")) return path;
-  if (directRouteTile(path, routes, base)) return directRouteUrl(path, routes, base) ?? path;
+  if (directRouteTile(path, routes2, base)) return directRouteUrl(path, routes2, base) ?? path;
   const encoded = path.split(/[?#]/, 1)[0];
   if (/%(?:2f|5c)/iu.test(encoded)) return path;
   let pathname;
@@ -172,41 +304,128 @@ function samePagePath(url, pageOrigin) {
   }
   return parsed.origin === pageOrigin ? `${parsed.pathname}${parsed.search}${parsed.hash}` : void 0;
 }
-function relocatePublishedRequestUrl(url, pageOrigin, origins = readPublishedPageOrigins(), base = readRuntimeBasePath(), routes = readDirectRoutes()) {
+function relocatePublishedRequestUrl(url, pageOrigin, origins = readPublishedPageOrigins(), base = readRuntimeBasePath(), routes2 = readDirectRoutes()) {
   const path = samePagePath(url, pageOrigin);
   if (path === void 0) return url;
-  const next = publishedPageUrl(path, origins, base, routes);
+  const next = publishedPageUrl(path, origins, base, routes2);
   return next === path ? url : next;
 }
 const publishedFetchInstalled = /* @__PURE__ */ Symbol.for("semio.publishedPageFetch");
 function installPublishedPageFetch() {
   const origins = readPublishedPageOrigins();
   const scope2 = globalThis;
-  const routes = readDirectRoutes();
-  if (Object.keys(origins).length === 0 && Object.keys(routes).length === 0 && readRuntimeBasePath() === "/" || typeof scope2.fetch !== "function" || typeof scope2.location?.origin !== "string") return;
+  const routes2 = readDirectRoutes();
+  if (Object.keys(origins).length === 0 && Object.keys(routes2).length === 0 && readRuntimeBasePath() === "/" || typeof scope2.fetch !== "function" || typeof scope2.location?.origin !== "string") return;
   const holder = scope2;
   if (holder[publishedFetchInstalled]) return;
   holder[publishedFetchInstalled] = true;
   const native = scope2.fetch.bind(scope2);
   const pageOrigin = scope2.location.origin;
   const directTiles = createDirectTileFetch(native);
+  const stated = scope2.document?.querySelector?.(`meta[name="${RUNTIME_ASSET_ROUTES_META}"]`)?.getAttribute("content");
+  let assetRoutes;
+  if (stated != null) {
+    try {
+      const value = JSON.parse(stated);
+      assetRoutes = Array.isArray(value) ? value.filter((route) => typeof route === "string" && route.startsWith("/") && !route.startsWith("//")) : [];
+    } catch {
+      assetRoutes = [];
+    }
+  }
   scope2.fetch = ((input, init) => {
     const request2 = typeof Request !== "undefined" && input instanceof Request ? input : void 0;
-    const method = init?.method ?? request2?.method ?? "GET";
-    const path = method === "GET" || method === "HEAD" ? samePagePath(request2?.url ?? String(input), pageOrigin) : void 0;
-    const tile = path === void 0 ? void 0 : directRouteTile(path, routes, readRuntimeBasePath());
+    const method = (init?.method ?? request2?.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD") return native(input, init);
+    const path = samePagePath(request2?.url ?? String(input), pageOrigin);
+    const base = readRuntimeBasePath();
+    const tile = path === void 0 ? void 0 : directRouteTile(path, routes2, base);
     if (tile) return directTiles(tile, { method, signal: init?.signal ?? request2?.signal, cache: init?.cache ?? request2?.cache });
-    if (typeof Request !== "undefined" && input instanceof Request) {
-      if (input.method !== "GET" && input.method !== "HEAD") return native(input, init);
-      const next2 = relocatePublishedRequestUrl(input.url, pageOrigin, origins, readRuntimeBasePath(), routes);
-      return next2 === input.url ? native(input, init) : native(new Request(next2, input), init);
+    let pathname = assetRoutes && path ? path.split(/[?#]/u, 1)[0] : "";
+    if (pathname.includes("%")) try {
+      pathname = decodeURI(pathname);
+    } catch {
+    }
+    const assetBase = assetRoutes === void 0 || assetRoutes.some((route) => route.endsWith("/") ? pathname.startsWith(route) : pathname === route) ? base : "/";
+    if (request2) {
+      const next2 = relocatePublishedRequestUrl(request2.url, pageOrigin, origins, assetBase, routes2);
+      return next2 === request2.url ? native(request2, init) : native(new Request(new URL(next2, request2.url), request2), init);
     }
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : "";
-    const next = raw ? relocatePublishedRequestUrl(raw, pageOrigin, origins, readRuntimeBasePath(), routes) : "";
+    const next = raw ? relocatePublishedRequestUrl(raw, pageOrigin, origins, assetBase, routes2) : "";
     return native(next || input, init);
   });
 }
 installPublishedPageFetch();
+const $defs$2 = { "DeploymentCatalogV1": { "properties": { "modules": { "items": { "properties": { "pluginId": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$(?![\\s\\S])", "maxLength": 128 } } } } } }, "DeploymentModuleRoutesV1": { "properties": { "plugin": { "const": "/🔌️plugin-modules" }, "extension": { "const": "/🧩️extension-modules" } } }, "PluginModuleIdentityV1": { "maxLength": 256 }, "PluginModuleDigestV1": { "pattern": "^[0-9a-f]{64}$" }, "TrustedPluginModulePathV1": { "maxLength": 1024, "pattern": "^(?:(?!\\.{1,2}/)[^/\\\\\\u0000-\\u001f\\u007f?#%]+/){0,15}(?!\\.{1,2}$)[^/\\\\\\u0000-\\u001f\\u007f?#%]+$" }, "TrustedPluginModuleFileV1": { "required": ["path", "byteLength", "sha256", "blake3"], "properties": { "byteLength": { "maximum": 67108864 } } }, "TrustedPluginModuleBundleV1": { "required": ["schema", "pluginId", "packageId", "version", "sourceComponentSha256", "sourceDescriptorByteSha256", "moduleDirectory", "entry", "files"], "properties": { "schema": { "const": "semio.os.plugin-module/v1" }, "moduleDirectory": { "maxLength": 128, "pattern": "^(?!\\.{1,2}$)[^/\\\\\\u0000-\\u001f\\u007f?#%]+$" }, "files": { "minItems": 4, "maxItems": 256 } } }, "TrustedPluginModuleIndexEntryV1": { "required": ["pluginId", "packageId", "version", "componentSha256", "descriptorByteSha256", "receiptSha256", "dependencies", "dialectArtifactKinds", "extendsPluginId", "bundleSha256", "bundleByteLength", "entry"], "properties": { "dependencies": { "maxItems": 256, "items": { "required": ["pluginId", "version"], "properties": { "version": { "description": "The exact version pin from the admitted package descriptor.", "type": "string", "maxLength": 63, "pattern": "^=(?:0|[1-9][0-9]{0,19})(?:\\.(?:0|[1-9][0-9]{0,19})){2}(?![\\s\\S])" } } } }, "dialectArtifactKinds": { "maxItems": 1024 }, "bundleByteLength": { "maximum": 65536 } } }, "TrustedPluginModuleIndexV1": { "required": ["schema", "generationId", "modules"], "properties": { "schema": { "const": "semio.os.plugin-module-index/v1" }, "modules": { "maxItems": 4096 } } } };
+const schemaModule = {
+  $defs: $defs$2
+};
+const plugin = "/🔌️plugin-modules";
+const extension = "/🧩️extension-modules";
+const routes = {
+  plugin,
+  extension
+};
+const type$1 = "string";
+const pattern = "^(?![📁📂📄])(?:\\p{Extended_Pictographic}\\uFE0F(?:\\u200D\\p{Extended_Pictographic}\\uFE0F)*|[0-9#*]\\uFE0F\\u20E3)[a-z0-9]+(?:-[a-z0-9]+)*$";
+const maxLength = 192;
+const schema$3 = {
+  type: type$1,
+  pattern,
+  maxLength
+};
+function installationDirectoryParserV1(contract) {
+  if (!contract || contract.type !== "string" || false || !Number.isSafeInteger(contract.maxLength) || contract.maxLength < 1) throw new Error("Invalid installation directory schema snapshot");
+  const pattern2 = new RegExp(contract.pattern, "u"), limit = contract.maxLength;
+  return (value) => {
+    if (typeof value !== "string" || value.length > limit * 2 || [...value].length > limit || value !== value.normalize("NFC") || !pattern2.test(value)) throw new Error("Installation directory requires one explicit non-generic emoji and a portable slug");
+    return value;
+  };
+}
+const admit = installationDirectoryParserV1(schema$3);
+const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
+function parseInstallationDirectoryV1(value) {
+  return admit(value);
+}
+function installationDirectoryEmoji(value) {
+  return [...segmenter.segment(parseInstallationDirectoryV1(value))][0].segment.replaceAll("️", "");
+}
+const schema$2 = schemaModule.$defs.DeploymentCatalogV1;
+const idSpec = schema$2.properties.modules.items.properties.pluginId;
+const idPattern = new RegExp(idSpec.pattern, "u");
+function parseModuleRoutes(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid module routes");
+  const value = input, properties2 = schemaModule.$defs.DeploymentModuleRoutesV1.properties;
+  if (Object.keys(value).sort().join(",") !== "extension,plugin" || value.plugin !== properties2.plugin.const || value.extension !== properties2.extension.const) throw new Error("Module routes must match their exact schema authority");
+  return Object.freeze({ plugin: value.plugin, extension: value.extension });
+}
+const MODULE_ROUTES = parseModuleRoutes(routes);
+const MODULE_PLUGIN_ROUTE = MODULE_ROUTES.plugin;
+const MODULE_EXTENSION_ROUTE = MODULE_ROUTES.extension;
+function parseModuleDirectories(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid module deployment catalog");
+  const value = input;
+  if (Object.keys(value).sort().join(",") !== "modules,version" || value.version !== 1 || !Array.isArray(value.modules) || value.modules.length > 256) throw new Error("Invalid module deployment catalog fields");
+  const ids = /* @__PURE__ */ new Set(), emojis = /* @__PURE__ */ new Set();
+  return Object.freeze(value.modules.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).sort().join(",") !== "directoryName,pluginId") throw new Error("Invalid module deployment row");
+    if (typeof entry.pluginId !== "string" || entry.pluginId.length > idSpec.maxLength || !idPattern.test(entry.pluginId)) throw new Error("Invalid public module identity");
+    const directoryName = parseInstallationDirectoryV1(entry.directoryName), emoji = installationDirectoryEmoji(directoryName);
+    if (ids.has(entry.pluginId) || emojis.has(emoji)) throw new Error("Duplicate module identity or sibling emoji");
+    ids.add(entry.pluginId);
+    emojis.add(emoji);
+    return Object.freeze({ pluginId: entry.pluginId, directoryName });
+  }));
+}
+const MODULE_BRIDGE_FILE = "🌉️bridge.js";
+const MODULE_VENDOR_DIRECTORY = "🪞️vendor";
+function moduleDirectoryName(pluginId, inventory) {
+  const matches = inventory.filter((entry) => entry.pluginId === pluginId);
+  if (matches.length !== 1) throw new Error(`Expected one declared module directory for ${JSON.stringify(pluginId)}`);
+  const row = matches[0];
+  installationDirectoryEmoji(row.directoryName);
+  return row.directoryName;
+}
 const scriptRel = "modulepreload";
 const assetsURL = function(dep) {
   return "/" + dep;
@@ -276,6 +495,11 @@ function parseArtifactDialect(value) {
   const row = record$3(value, ["artifactKind", "standard", "subset"]);
   if (typeof row.artifactKind !== "string" || typeof row.standard !== "string" || typeof row.subset !== "string") throw new Error("artifact dialect components must be strings");
   return { artifactKind: row.artifactKind, standard: row.standard, subset: row.subset };
+}
+function parseArtifactRef(value) {
+  const row = record$3(value, ["artifactId", "dialect"]);
+  if (typeof row.artifactId !== "string") throw new Error("artifact identifier must be a string");
+  return { artifactId: row.artifactId, dialect: parseArtifactDialect(row.dialect) };
 }
 const IV0 = 1779033703;
 const IV1 = 3144134277;
@@ -1109,6 +1333,9 @@ function parseDialectCoordinate(coordinate) {
   if (!dialect.artifactKind || !dialect.standard || !dialect.subset) throw new Error("dialect coordinate has an empty component");
   return dialect;
 }
+function artifactRefUri(reference) {
+  return `${reference.artifactId}!${dialectCoordinate(reference.dialect)}`;
+}
 function parseIoFidelity(value) {
   if (value !== "Exact" && value !== "Canonical" && value !== "Semantic" && value !== "Lossy") throw new Error("IO fidelity must be Exact, Canonical, Semantic, or Lossy");
   return value;
@@ -1117,6 +1344,11 @@ function parseIoEntryDescriptor(value) {
   const row = record$1(value, ["from", "into", "fidelity", "sniffs"]);
   if (typeof row.sniffs !== "boolean") throw new Error("IO entry sniffs must be a boolean");
   return { from: parseArtifactDialect(row.from), into: parseArtifactDialect(row.into), fidelity: parseIoFidelity(row.fidelity), sniffs: row.sniffs };
+}
+function parseIoEntryDescriptors(value) {
+  if (value === void 0) return [];
+  if (!Array.isArray(value)) throw new Error("IO entries must be an array");
+  return value.map(parseIoEntryDescriptor);
 }
 const encoder = new TextEncoder();
 encoder.encode("SQLite format 3\0");
@@ -1399,6 +1631,9 @@ function applyStagedFormPageBinding(status, current, binding) {
   const page = admitted2.page;
   return { fieldOffset: page.fieldOffset, diagnosticOffset: page.diagnosticOffset, ...page.choice ? { choice: { path: [...page.choice.path], offset: page.choice.offset } } : {} };
 }
+function stagedRevisionAdmitted(policy, base, current) {
+  return policy === "refresh" || policy === "fixed" && base === current;
+}
 const STAGED_FORM_STATUS_EXTENSION = "framework.stagedFormStatus";
 const STAGED_FORM_EVENT_ACTION = "framework.stageActionForm";
 const forbidden = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
@@ -1509,22 +1744,6 @@ function resolveManifestActionSets(manifest) {
   const { actionSets: _tables, ...rest } = manifest;
   return { ...rest, apps: manifest.apps.map((app) => resolveManifestApp(manifest, app)) };
 }
-const $schema = "http://json-schema.org/draft-07/schema#";
-const $id = "https://semio.tech/framework/kernel/descriptor-text-policy/v1";
-const type = "object";
-const additionalProperties = false;
-const required = ["version", "maximumBytes", "maximumCodeUnits"];
-const properties = { "version": { "const": 1 }, "maximumBytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "maximumCodeUnits": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } };
-const $defs = { "PluginDescriptorTextPolicy": { "const": { "version": 1, "maximumBytes": 67108864, "maximumCodeUnits": 16777216 } } };
-const schema = {
-  $schema,
-  $id,
-  type,
-  additionalProperties,
-  required,
-  properties,
-  $defs
-};
 function jsonSchemaSubsetObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
 }
@@ -1690,7 +1909,7 @@ function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
     const consequent = "then" in contract ? prepare(contract.then, scope22) : void 0;
     const alternative = "else" in contract ? prepare(contract.else, scope22) : void 0;
     const enums = Array.isArray(contract.enum) ? contract.enum : void 0;
-    const pattern = typeof contract.pattern === "string" ? jsonSchemaSubsetPattern(contract.pattern) : void 0;
+    const pattern2 = typeof contract.pattern === "string" ? jsonSchemaSubsetPattern(contract.pattern) : void 0;
     const minimumLength = typeof contract.minLength === "number" ? contract.minLength : void 0;
     const maximumLength = typeof contract.maxLength === "number" ? contract.maxLength : void 0;
     const tuple = Array.isArray(contract.items) ? contract.items.map((member) => prepare(member, scope22)) : void 0;
@@ -1701,7 +1920,7 @@ function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
     const dependencies = Object.entries(jsonSchemaSubsetObject(contract.dependencies) ?? {}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((name) => typeof name === "string") : prepare(value, scope22)]);
     const properties2 = jsonSchemaSubsetObject(contract.properties) ?? {};
     const entries = Object.entries(properties2).map(([key, child]) => [key, prepare(child, scope22)]);
-    const patterns = Object.entries(jsonSchemaSubsetObject(contract.patternProperties) ?? {}).map(([pattern2, child]) => [new RegExp(pattern2, "u"), prepare(child, scope22)]);
+    const patterns = Object.entries(jsonSchemaSubsetObject(contract.patternProperties) ?? {}).map(([pattern22, child]) => [new RegExp(pattern22, "u"), prepare(child, scope22)]);
     const names = "propertyNames" in contract ? prepare(contract.propertyNames, scope22) : void 0;
     const additional = jsonSchemaSubsetObject(contract.additionalProperties) ? prepare(contract.additionalProperties, scope22) : void 0;
     ready = (value, path) => {
@@ -1730,7 +1949,7 @@ function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
           if (minimumLength !== void 0 && length < minimumLength) errors.push(`${path} must contain at least ${minimumLength} character(s)`);
           if (maximumLength !== void 0 && length > maximumLength) errors.push(`${path} must contain at most ${maximumLength} character(s)`);
         }
-        if (pattern && !pattern.test(value)) errors.push(`${path} must match ${contract.pattern}`);
+        if (pattern2 && !pattern2.test(value)) errors.push(`${path} must match ${contract.pattern}`);
       }
       if (typeof value === "number" && typeof contract.minimum === "number" && value < contract.minimum) errors.push(`${path} must be at least ${contract.minimum}`);
       if (typeof value === "number" && typeof contract.maximum === "number" && value > contract.maximum) errors.push(`${path} must be at most ${contract.maximum}`);
@@ -1761,7 +1980,7 @@ function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
         for (const key of keys) {
           if (names) errors.push(...names(key, `${path}/${key} (name)`));
           let matched = false;
-          for (const [pattern2, child] of patterns) if (pattern2.test(key)) {
+          for (const [pattern22, child] of patterns) if (pattern22.test(key)) {
             matched = true;
             errors.push(...child(object2[key], `${path}/${key}`));
           }
@@ -1780,6 +1999,31 @@ function compileJsonSchemaSubsetSnapshot(schema2, scope2) {
 function validateJsonSchemaSubset(schema2, value, root = schema2, documents = []) {
   return compileJsonSchemaSubset(schema2, root, documents).validate(value);
 }
+const $defs$1 = /* @__PURE__ */ JSON.parse('{"PluginTags":{"description":"Unlocalized group identifiers declared by a plugin. A plugin can belong to several groups.","type":"array","maxItems":256,"items":{"type":"string","maxLength":256,"pattern":"^[a-z0-9]+(-[a-z0-9]+)*$"},"uniqueItems":true,"default":[]},"CapabilityDescription":{"description":"💬️ What an agent-published verb says about itself in `semantics.description` — every `ActionDefinition`/`CommandDefinition` whose resolved `CapabilityAudience` is `agent` MUST declare one. The `LocalizedLabel` matrix (terminology × locale): every cell is one to three sentences on one line saying what the verb does, to what, and with which consequence; a destructive or export verb names exactly what is lost or written. English AND German, no default language. Three cross-field rules a JSON Schema cannot state are part of this contract and are enforced identically by Rust `catalog::description_problems` and TypeScript `capabilityDescriptionProblems` (`🌉️mcp/🗂️catalog`): the German cell differs from the English cell, no cell repeats the verb\'s own title in that locale, and no two verbs of one app share an English description.","type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/CapabilityDescriptionLocales"},"reuse":{"$ref":"#/$defs/CapabilityDescriptionLocales"}}},"CapabilityDescriptionLocales":{"description":"🌐️ One terminology row of a `CapabilityDescription`: an English and a German sentence, both required.","type":"object","additionalProperties":false,"required":["de","en"],"properties":{"de":{"$ref":"#/$defs/CapabilityDescriptionSentence"},"en":{"$ref":"#/$defs/CapabilityDescriptionSentence"}}},"CapabilityDescriptionSentence":{"description":"✍️ One cell of a `CapabilityDescription`: starts with a capital letter or digit, stays on one line, ends with sentence punctuation, and is long enough to name an object and a consequence.","type":"string","minLength":24,"maxLength":480,"pattern":"^[A-ZÄÖÜ0-9].*[.!?]$"},"AppRef":{"type":"object","additionalProperties":false,"required":["pluginId","appId"],"properties":{"pluginId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"Plugin","de":"Plugin"},"group":"app","order":10}},"appId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"App","de":"App"},"group":"app","order":20}}}},"AppRole":{"type":"string","enum":["viewer","editor"]},"ToolRunDefinition":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/ToolRunDefinition"},"ToolDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"keys":{"type":"string","minLength":1},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"UtilityDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"group":{"type":"string"},"groupLabel":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"keys":{"type":"string","minLength":1},"cursor":{"type":"string"},"category":{"enum":["selection","utilities","history","sync"]},"allowsActionsWhileActive":{"type":"boolean"},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"ShellFooterItemV1":{"type":"object","additionalProperties":false,"required":["id","placement","caption","logos"],"properties":{"id":{"type":"string","minLength":1},"placement":{"enum":["leading","trailing"]},"caption":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"separator":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"logos":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["href","src","alt"],"properties":{"href":{"type":"string","pattern":"^https://"},"src":{"type":"string","pattern":"^/"},"darkSrc":{"type":"string","pattern":"^/"},"alt":{"type":"string","minLength":1}}}}},"x-semio-formats":["🔣️jsonschema"]},"InputLabel":{"description":"🌐️ A localized input label or description: one text per locale ({en, de}), or the full LocalizedLabel matrix ({native: {en, de}, reuse: {en, de}}). Every locale is required and no text is empty — there is no default language.","oneOf":[{"$ref":"#/$defs/InputLabelLocales"},{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/InputLabelLocales"},"reuse":{"$ref":"#/$defs/InputLabelLocales"}}}],"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelLocales":{"description":"🌐️ One non-empty text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string","minLength":1},"de":{"type":"string","minLength":1}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariant":{"description":"🧷️ One payload-intrinsic invariant a schema states that JSON Schema draft-07 cannot express (a cross-field or ordering rule): a stable kebab-case id, which a refusal outcome (`🎯️outcome`, code mutation.invariant) names as `invariant`, and its description per locale.","type":"object","additionalProperties":false,"required":["id","description"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$"},"description":{"$ref":"#/$defs/InputLabelLocales"}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariants":{"description":"🧷️ The value of one x-semio-invariant annotation: the invariants the annotated schema node states, each id unique within the annotation (one id may annotate every node it governs). Read by parseSchemaInvariants (TypeScript) and the schema-mutation-payload-parity lint.","type":"array","minItems":1,"items":{"$ref":"#/$defs/SchemaInvariant"},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"FaultNoticeCode":{"description":"📢️ An app fault notice code: three or more dot-separated kebab segments — the app, the area, the refusal (generation3d.gumball.mesh-missing). Read by manifest::is_fault_notice_code (Rust) and isFaultNoticeCode (TypeScript).","type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2,}$"},"FaultNoticeText":{"description":"🗣️ One notice text: not blank, each {name} placeholder a param name ([a-z][A-Za-z0-9]*) filled from Fault.params, no other brace. That every cell of a notice names the same placeholders is checked by validate_fault_notices / validateFaultNotices.","allOf":[{"type":"string","pattern":"\\\\S"},{"type":"string","pattern":"^[^{}]*(?:\\\\{[a-z][A-Za-z0-9]*\\\\}[^{}]*)*$"}]},"FaultNoticeLocales":{"description":"🌐️ One notice text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"$ref":"#/$defs/FaultNoticeText"},"de":{"$ref":"#/$defs/FaultNoticeText"}}},"FaultNoticeDefinition":{"description":"📢️ One app-declared fault notice (design §20.12, AppDefinition.faultNotices): the code a guest refusal carries and its text in every terminology × locale cell. Codes are unique within an app (validate_fault_notices).","type":"object","additionalProperties":false,"required":["code","label"],"properties":{"code":{"$ref":"#/$defs/FaultNoticeCode"},"label":{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/FaultNoticeLocales"},"reuse":{"$ref":"#/$defs/FaultNoticeLocales"}}}}},"FaultNoticeTable":{"description":"📋️ An app\'s published fault notices, in declaration order.","type":"array","items":{"$ref":"#/$defs/FaultNoticeDefinition"}},"InputUi":{"description":"🎛️ The value of the x-semio-ui annotation on one mutation input (a leaf payload property or the $defs entry it references): UI facts only, never a validation constraint — hard bounds stay in the standard keywords. An outer annotation overrides the one on its $ref target key by key. Read by manifest::mutation_input_defs (Rust) and mutationInputDefs (TypeScript).","type":"object","additionalProperties":false,"properties":{"widget":{"enum":["slider","stepper","dial","toggle","select","segmented","text","multiline","vector","color","reference","hidden"]},"role":{"enum":["value","target","discriminator"]},"label":{"$ref":"#/$defs/InputLabel"},"description":{"$ref":"#/$defs/InputLabel"},"step":{"type":"number","exclusiveMinimum":0},"precision":{"type":"integer","minimum":0,"maximum":15},"softMin":{"type":"number"},"softMax":{"type":"number"},"snaps":{"type":"array","items":{"type":"number"}},"optionSource":{"description":"🗝️ A string choice\'s options when no enum lists them: the KEYS of the object this RFC 6901 pointer template leads to in the document the editor previews; each {field} segment takes the edited payload\'s top-level member of that name — an object\'s key, or, on an array, the record whose own member of that name equals it (/hostSnapshot/widgets/{id}/params). A UI fact only — the payload schema stays open, so the fold decides an unknown key.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"}}},"valueSource":{"description":"📸️ The document value a command form shows for this input when it opens: an RFC 6901 pointer into the artifact snapshot, where a {argument} segment picks the record of an array whose id equals that argument\'s value. argument names the form argument where it is not the property\'s own name. A UI fact only; a pointer that resolves to nothing leaves the declared default.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"},"argument":{"type":"string","minLength":1}}},"snapSource":{"oneOf":[{"type":"object","additionalProperties":false,"required":["step"],"properties":{"step":{"const":true}}},{"type":"object","additionalProperties":false,"required":["config"],"properties":{"config":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^(/.*)?$"}}}]},"unit":{"type":"string","minLength":1},"displayUnit":{"type":"string","minLength":1},"displayFactor":{"type":"number","not":{"const":0}},"scale":{"enum":["linear","log"]},"group":{"type":"string","minLength":1},"order":{"type":"integer"},"options":{"type":"object","additionalProperties":{"$ref":"#/$defs/InputLabel"}},"ref":{"type":"object","additionalProperties":false,"properties":{"kind":{"oneOf":[{"type":"string","minLength":1},{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}]},"domain":{"type":"string","minLength":1},"granularity":{"type":"string","minLength":1}}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelGlossary":{"description":"📚️ The framework input-label glossary (🛂️manifest/🔣️input-labels.json): a label in every locale for the most frequent mutation input names, the fallback when an input carries no x-semio-ui.label.","type":"object","additionalProperties":false,"required":["schema","labels"],"properties":{"schema":{"const":"semio.manifest.input-label-glossary/v1"},"labels":{"type":"object","minProperties":200,"additionalProperties":{"$ref":"#/$defs/InputLabelLocales"}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InteractionOwner":{"description":"The one slot that owns an interaction domain\'s selection: an app-wide Tool (mode tool or ambient tool) or a window-specific Utility. `broadcast` on the selection spec is peer presence, not window scope.","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"utility"},"id":{"type":"string","minLength":1}}}]},"PanelSlot":{"description":"The slot a custom panel tab fills: the UI of one app-wide Tool, or the app-wide shell status surface (operation progress and cancellation).","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"status"}}}]},"InteractionOwnerDefinition":{"type":"object","additionalProperties":false,"required":["interactionId","owner"],"properties":{"interactionId":{"type":"string","minLength":1},"owner":{"$ref":"#/$defs/InteractionOwner"}}},"PanelSlotDefinition":{"type":"object","additionalProperties":false,"required":["panelTabId","slot"],"properties":{"panelTabId":{"type":"string","minLength":1},"slot":{"$ref":"#/$defs/PanelSlot"}}},"AppScopes":{"description":"Scope declarations of one app. Ambient tools are always-on app-wide Tools that no mode lists.","type":"object","additionalProperties":false,"properties":{"windowCatalogue":{"type":"boolean","description":"The windows\' Actions panels show the grouped catalogue the app publishes with its engagements."},"ambientTools":{"type":"array","items":{"$ref":"#/$defs/ToolDefinition"}},"interactionOwners":{"type":"array","items":{"$ref":"#/$defs/InteractionOwnerDefinition"}},"panelSlots":{"type":"array","items":{"$ref":"#/$defs/PanelSlotDefinition"}}}}}');
+const schema$1 = {
+  $defs: $defs$1
+};
+const tagSchema = schema$1.$defs.PluginTags;
+const tags = compileJsonSchemaSubset(tagSchema);
+function validPluginTags(value) {
+  return Array.isArray(value) && value.length <= tagSchema.maxItems && tags.validate(value).length === 0;
+}
+const $schema = "http://json-schema.org/draft-07/schema#";
+const $id = "https://semio.tech/framework/kernel/descriptor-text-policy/v1";
+const type = "object";
+const additionalProperties = false;
+const required = ["version", "maximumBytes", "maximumCodeUnits"];
+const properties = { "version": { "const": 1 }, "maximumBytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "maximumCodeUnits": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } };
+const $defs = { "PluginDescriptorTextPolicy": { "const": { "version": 1, "maximumBytes": 67108864, "maximumCodeUnits": 16777216 } } };
+const schema = {
+  $schema,
+  $id,
+  type,
+  additionalProperties,
+  required,
+  properties,
+  $defs
+};
 const PLUGIN_DESCRIPTOR_TEXT_POLICY = Object.freeze(schema.$defs.PluginDescriptorTextPolicy.const);
 class DescriptorTextLimitError extends RangeError {
   constructor(unit) {
@@ -1997,10 +2241,8 @@ async function fetchDescriptorManifest(pluginId, moduleUrl, signal, onProgress =
 }
 function readPackageIoEntries(pluginId, descriptor) {
   const rows = descriptor.contributions?.ioEntries;
-  if (rows === void 0) return [];
   try {
-    if (!Array.isArray(rows)) throw new Error("IO entries must be an array");
-    return rows.map(parseIoEntryDescriptor);
+    return parseIoEntryDescriptors(rows);
   } catch (error2) {
     throw descriptorFault(pluginId, "plugin.descriptor-invalid", `malformed io entry declaration: ${error2 instanceof Error ? error2.message : String(error2)}`);
   }
@@ -2069,6 +2311,7 @@ async function fetchDescriptorDocument(pluginId, moduleUrl, signal, onProgress) 
     const manifest = descriptor && typeof descriptor === "object" && "manifest" in descriptor ? descriptor.manifest : void 0;
     if (!manifest || typeof manifest !== "object" || !("pluginId" in manifest) || typeof manifest.pluginId !== "string") throw fault("plugin.descriptor-invalid", "missing manifest owner");
     if (manifest.pluginId !== pluginId) throw fault("plugin.descriptor-identity-mismatch", `expected ${pluginId}, received ${manifest.pluginId}`);
+    if ("tags" in manifest && !validPluginTags(manifest.tags)) throw fault("plugin.descriptor-invalid", "invalid plugin tags");
     if (!("apps" in manifest) || !Array.isArray(manifest.apps)) throw fault("plugin.descriptor-invalid", "missing app roster");
     if (manifest.apps.some((app) => typeof app?.id !== "string" || !app.id.length)) throw fault("plugin.descriptor-invalid", "missing app identity");
     if ("examples" in manifest && Array.isArray(manifest.examples)) {
@@ -2083,6 +2326,39 @@ async function fetchDescriptorDocument(pluginId, moduleUrl, signal, onProgress) 
     signal?.throwIfAborted();
     throw error2;
   }
+}
+JSON.stringify(["setContributions", { json: "", unit: 99999, unitCount: 99999 }]).length;
+new TextEncoder();
+const PROGRAM_CONTRIBUTIONS_INSTALLED_EVENT_V1 = "semio.program-contributions-installed-v1";
+function publishProgramContributionsInstalledV1(target, detail) {
+  target.dispatchEvent(new CustomEvent(PROGRAM_CONTRIBUTIONS_INSTALLED_EVENT_V1, { detail }));
+}
+function scopeContributionsJson(loaded, receiverPluginId, consumedTopics) {
+  const consumed = new Set(consumedTopics);
+  const entries = [];
+  for (const entry of loaded) {
+    const own = entry.pluginId === receiverPluginId;
+    for (const topicContribution of entry.manifest.topicContributions ?? []) {
+      if (own || consumed.has(topicContribution.topic)) entries.push({ pluginId: entry.pluginId, topicContribution });
+    }
+  }
+  return JSON.stringify(entries);
+}
+function consumedTopicsForApp(registry, loaded, receiverPluginId, appId) {
+  const receiverRow = registry.find((row) => row.pluginId === receiverPluginId)?.consumes ?? [];
+  if (appId === void 0) return receiverRow;
+  const owner = loaded.find((entry) => entry.pluginId !== receiverPluginId && (entry.manifest.apps ?? []).some((app) => app.id === appId));
+  if (owner === void 0) return receiverRow;
+  const allowed = new Set(receiverRow);
+  return (registry.find((row) => row.pluginId === owner.pluginId)?.consumes ?? []).filter((topic) => allowed.has(topic));
+}
+function resolveLayoutForMode(app, modeId) {
+  const mode = app.modes.find((entry) => entry.id === modeId);
+  if (mode?.layoutId) {
+    const named = app.namedLayouts?.find((entry) => entry.id === mode.layoutId);
+    if (named) return named.layout;
+  }
+  return app.defaultLayout;
 }
 function requiredDependencies(entry) {
   return (entry.dependencies ?? []).filter((dependency) => dependency.activation !== "on-demand");
@@ -2136,6 +2412,168 @@ function onDemandActivationClosure(plugins, activeIds, pluginId) {
 }
 function dependsOnToPluginDependencies(dependsOn) {
   return dependsOn?.map((pluginId) => ({ pluginId }));
+}
+const MAX_VERSION_SEGMENT = "18446744073709551615";
+function parseVersion(raw) {
+  if (!raw) return null;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(raw.trim());
+  if (!match) return null;
+  const segments = match.slice(1).map((segment) => segment.replace(/^0+(?=\d)/, ""));
+  if (segments.some((segment) => segment.length > MAX_VERSION_SEGMENT.length || segment.length === MAX_VERSION_SEGMENT.length && segment > MAX_VERSION_SEGMENT)) return null;
+  return segments.join(".");
+}
+function parseVersionPin(raw) {
+  const match = /^=(\d+\.\d+\.\d+)$/.exec(raw.trim());
+  return match ? parseVersion(match[1]) : null;
+}
+function versionSatisfies(actual, pin) {
+  const required2 = parseVersionPin(pin);
+  const version = parseVersion(actual);
+  return required2 !== null && version === required2;
+}
+function validatePluginDependencyGraph(nodes) {
+  const byId = new Map(nodes.map((node) => [node.pluginId, node]));
+  const errors = [];
+  for (const node of nodes) {
+    for (const dependency of node.dependencies ?? []) {
+      const target = byId.get(dependency.pluginId);
+      if (!target) {
+        errors.push({ code: "transaction.dependency-missing", pluginId: node.pluginId, dependsOn: dependency.pluginId });
+        continue;
+      }
+      if (dependency.version !== void 0 && target.version !== void 0 && !versionSatisfies(target.version, dependency.version)) {
+        errors.push({ code: "transaction.version-mismatch", pluginId: node.pluginId, dependsOn: dependency.pluginId, required: dependency.version, actual: target.version });
+      }
+    }
+  }
+  return errors;
+}
+function findCycleMembers(byId, leftover) {
+  const visiting = /* @__PURE__ */ new Set();
+  const visited = /* @__PURE__ */ new Set();
+  const stack = [];
+  let cycle = null;
+  function visit(id2) {
+    if (cycle || !leftover.has(id2) || visited.has(id2)) return;
+    if (visiting.has(id2)) {
+      const start = stack.indexOf(id2);
+      cycle = stack.slice(start);
+      return;
+    }
+    visiting.add(id2);
+    stack.push(id2);
+    for (const dependency of byId.get(id2)?.dependencies ?? []) {
+      if (leftover.has(dependency.pluginId)) visit(dependency.pluginId);
+      if (cycle) return;
+    }
+    stack.pop();
+    visiting.delete(id2);
+    visited.add(id2);
+  }
+  for (const id2 of [...leftover].sort()) {
+    visit(id2);
+    if (cycle) break;
+  }
+  return cycle ?? [...leftover].sort();
+}
+function resolvePluginLoadOrder(nodes) {
+  const structural = validatePluginDependencyGraph(nodes);
+  if (structural.length > 0) return { order: [], errors: structural };
+  const byId = new Map(nodes.map((node) => [node.pluginId, node]));
+  const indegree = /* @__PURE__ */ new Map();
+  const dependents = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    indegree.set(node.pluginId, indegree.get(node.pluginId) ?? 0);
+    for (const dependency of node.dependencies ?? []) {
+      indegree.set(node.pluginId, (indegree.get(node.pluginId) ?? 0) + 1);
+      const list = dependents.get(dependency.pluginId) ?? [];
+      list.push(node.pluginId);
+      dependents.set(dependency.pluginId, list);
+    }
+  }
+  const order2 = [];
+  const remaining = new Map(indegree);
+  const queue = [...indegree.entries()].filter(([, count]) => count === 0).map(([id2]) => id2);
+  while (queue.length > 0) {
+    queue.sort();
+    const id2 = queue.shift();
+    order2.push(id2);
+    for (const dependent of dependents.get(id2) ?? []) {
+      const next = (remaining.get(dependent) ?? 0) - 1;
+      remaining.set(dependent, next);
+      if (next === 0) queue.push(dependent);
+    }
+  }
+  if (order2.length === nodes.length) return { order: order2, errors: [] };
+  const leftover = new Set(nodes.map((node) => node.pluginId).filter((id2) => !order2.includes(id2)));
+  return { order: [], errors: [{ code: "transaction.cycle", members: findCycleMembers(byId, leftover) }] };
+}
+function pluginDependents(nodes, pluginId) {
+  return nodes.filter((node) => (node.dependencies ?? []).some((dependency) => dependency.pluginId === pluginId)).map((node) => node.pluginId).sort();
+}
+class PluginGraph {
+  nodes;
+  constructor(nodes) {
+    this.nodes = nodes;
+  }
+  validate() {
+    return validatePluginDependencyGraph(this.nodes);
+  }
+  loadOrder() {
+    return resolvePluginLoadOrder(this.nodes);
+  }
+  dependents(pluginId) {
+    return pluginDependents(this.nodes, pluginId);
+  }
+  /** 🚫️ Contract freeze §4 rule 5's "unload refused while dependents are loaded" — `loadedIds` is
+   * every plugin id currently resident (not merely declared in the graph), so a dependent that was
+   * never actually loaded doesn't block `pluginId`'s unload. */
+  canUnload(pluginId, loadedIds) {
+    return this.dependents(pluginId).every((dependent) => !loadedIds.has(dependent));
+  }
+}
+function orderPluginRegistryEntries(entries) {
+  const nodes = entries.map((entry) => ({ pluginId: entry.pluginId, dependencies: entry.dependencies === void 0 ? void 0 : requiredDependencies(entry) }));
+  const { order: order2, errors } = new PluginGraph(nodes).loadOrder();
+  const byId = new Map(entries.map((entry) => [entry.pluginId, entry]));
+  if (errors.length === 0) {
+    return { order: order2.map((id2) => byId.get(id2)).filter((entry) => entry !== void 0), errors: [] };
+  }
+  const blocked = new Set(errors.flatMap((error2) => error2.code === "transaction.cycle" ? error2.members : [error2.pluginId]));
+  const remaining = entries.filter((entry) => !blocked.has(entry.pluginId));
+  const retried = orderPluginRegistryEntries(remaining);
+  return { order: retried.order, errors: [...errors, ...retried.errors] };
+}
+function resolveLocalizedLabel(label, locale) {
+  return label[locale] ?? label.en ?? Object.values(label)[0] ?? "";
+}
+function pluginGraphErrorMessage(error2, locale) {
+  switch (error2.code) {
+    case "transaction.dependency-missing":
+      return resolveLocalizedLabel(
+        {
+          en: `Plugin "${error2.pluginId}" needs "${error2.dependsOn}", which is not installed.`,
+          de: `Das Plugin „${error2.pluginId}“ benötigt „${error2.dependsOn}“, welches nicht installiert ist.`
+        },
+        locale
+      );
+    case "transaction.version-mismatch":
+      return resolveLocalizedLabel(
+        {
+          en: `Plugin "${error2.pluginId}" needs "${error2.dependsOn}" ${error2.required}, but ${error2.actual} is installed.`,
+          de: `Das Plugin „${error2.pluginId}“ benötigt „${error2.dependsOn}“ ${error2.required}, installiert ist jedoch ${error2.actual}.`
+        },
+        locale
+      );
+    case "transaction.cycle":
+      return resolveLocalizedLabel(
+        {
+          en: `Plugin dependency cycle: ${error2.members.join(" → ")}.`,
+          de: `Zyklische Plugin-Abhängigkeit: ${error2.members.join(" → ")}.`
+        },
+        locale
+      );
+  }
 }
 function relayPluginBackboneOutbound(uri, message) {
   pluginBackboneRoutes.get(pluginBackboneDocumentIdFromUri(uri))?.(uri, message);
@@ -2331,44 +2769,65 @@ function byteLink(file) {
   return linkOf(file.root, level, file.byteSize);
 }
 const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-function byteLinks(link, bytes) {
+function checksByteLink(link, bytes) {
+  if (link.kind === "node" && (!Number.isSafeInteger(link.level) || link.level < 1 || !isByteSize(link.byteSize) || link.byteSize > span(link.level))) return false;
   const expected2 = link.kind === "chunk" ? link.bytes : Math.ceil(link.byteSize / span(link.level - 1)) * 32;
-  if (bytes.length !== expected2 || blake3Hex(bytes) !== link.hash) return null;
+  return bytes.length === expected2 && blake3Hex(bytes) === link.hash;
+}
+function nodeChildLink(link, bytes, below, at) {
+  const hash = hex(bytes.subarray(at * 32, at * 32 + 32));
+  return linkOf(hash, link.level - 1, Math.min(below, link.byteSize - at * below));
+}
+function byteLinks(link, bytes) {
+  if (!checksByteLink(link, bytes)) return null;
   if (link.kind === "chunk") return [];
   const below = span(link.level - 1);
-  return Array.from({ length: bytes.length / 32 }, (_, at) => linkOf(hex(bytes.subarray(at * 32, at * 32 + 32)), link.level - 1, Math.min(below, link.byteSize - at * below)));
+  return Array.from({ length: bytes.length / 32 }, (_, at) => nodeChildLink(link, bytes, below, at));
 }
 const BYTE_READ_WINDOW = 8;
 const refusal = (code, hash) => Object.assign(new Error(`${code}: ${hash}`), { code });
-async function readByteFile(file, load, options = {}) {
+async function readByteFileRange(file, from, to, load, options = {}) {
   const root = byteLink(file);
-  if (root === null) throw refusal("blob.reference-invalid", file.root);
-  const whole = new Uint8Array(file.byteSize);
-  const verified = async (link) => {
-    options.signal?.throwIfAborted();
-    const bytes = await load(link.hash);
-    if (bytes === void 0) throw refusal("blob.missing", link.hash);
-    const children = byteLinks(link, bytes);
-    if (children === null) throw refusal("blob.hash-mismatch", link.hash);
-    return { bytes, children };
-  };
+  if (root === null || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from > to || to > file.byteSize) throw refusal("blob.reference-invalid", file.root);
+  options.signal?.throwIfAborted();
+  const result = new Uint8Array(to - from);
   let read = 0;
   const walk = async (links) => {
-    for (let from = 0; from < links.length; from += BYTE_READ_WINDOW) {
-      const window2 = links.slice(from, from + BYTE_READ_WINDOW);
-      for (const blob of await Promise.all(window2.map(verified))) {
-        if (blob.children.length > 0) await walk(blob.children);
-        else {
-          whole.set(blob.bytes, read);
-          read += blob.bytes.length;
-          options.progress?.(read, file.byteSize);
+    for (let at = 0; at < links.length; at += BYTE_READ_WINDOW) {
+      const window2 = links.slice(at, at + BYTE_READ_WINDOW);
+      const blobs = await Promise.all(window2.map(async ({ link, offset: offset2 }) => {
+        options.signal?.throwIfAborted();
+        const bytes = await load(link.hash);
+        options.signal?.throwIfAborted();
+        if (bytes === void 0) throw refusal("blob.missing", link.hash);
+        if (!checksByteLink(link, bytes)) throw refusal("blob.hash-mismatch", link.hash);
+        return { link, offset: offset2, bytes };
+      }));
+      for (const { link, offset: offset2, bytes } of blobs) {
+        options.signal?.throwIfAborted();
+        if (link.kind === "chunk") {
+          const part = bytes.subarray(Math.max(0, from - offset2), Math.min(bytes.length, to - offset2));
+          result.set(part, read);
+          read += part.length;
+          options.progress?.(read, to - from);
+        } else {
+          const below = span(link.level - 1);
+          const first = Math.floor(Math.max(0, from - offset2) / below);
+          const end = Math.min(Math.ceil((to - offset2) / below), bytes.length / 32);
+          await walk(Array.from({ length: end - first }, (_, index) => {
+            const at2 = first + index;
+            return { link: nodeChildLink(link, bytes, below, at2), offset: offset2 + at2 * below };
+          }));
         }
       }
     }
   };
-  await walk([root]);
+  if (from < to) await walk([{ link: root, offset: 0 }]);
   options.signal?.throwIfAborted();
-  return whole;
+  return result;
+}
+async function readByteFile(file, load, options = {}) {
+  return readByteFileRange(file, 0, file.byteSize, load, options);
 }
 const BYTE_WRITE_WINDOW = 64;
 async function writeByteFile(byteSize, read, store, options = {}) {
@@ -2408,7 +2867,7 @@ const DOCUMENT_BACKBONE_BATCH_LIMITS = {
   maximumSchemaBytes: MUTATION_DAG_IDENTIFIER_BYTES,
   maximumPayloadBytes: EDIT_MAXIMUM_BYTES
 };
-const DOCUMENT_BACKBONE_OPERATION_MAXIMUM_PAYLOAD_BYTES = 262144;
+const DOCUMENT_BACKBONE_OPERATION_MAXIMUM_PAYLOAD_BYTES = EDIT_MAXIMUM_BYTES;
 class DocumentBackboneBatchError extends Error {
   outcome;
   reason;
@@ -2591,6 +3050,111 @@ function decodeLocalDocumentBackboneBatch(bytes) {
 ({
   ...DOCUMENT_BACKBONE_BATCH_LIMITS
 });
+function findPlaygroundVariant(catalog, playgroundPluginId) {
+  return catalog.playgrounds.find((entry) => entry.variant === playgroundPluginId || entry.aliases.includes(playgroundPluginId));
+}
+function resolvePluginRegistryId(catalog, playgroundPluginId) {
+  return findPlaygroundVariant(catalog, playgroundPluginId)?.pluginId ?? playgroundPluginId;
+}
+function resolvePlaygroundDefaultAppId(catalog, playgroundPluginId) {
+  return findPlaygroundVariant(catalog, playgroundPluginId)?.app;
+}
+function pluginRegistryEntryOf(catalog, target) {
+  return {
+    pluginId: target.pluginId,
+    moduleUrl: target.role === "extension" ? catalog.extensionModuleUrl(target.pluginId) : catalog.moduleUrl(target.pluginId),
+    contributes: target.contributes,
+    consumes: target.consumes,
+    activationEvents: target.activationEvents,
+    ...target.tags === void 0 ? {} : { tags: target.tags },
+    dependencies: dependsOnToPluginDependencies(target.dependsOn)
+  };
+}
+function catalogPluginRegistryEntries(catalog) {
+  return [...catalog.plugins, ...catalog.extensions].map((target) => pluginRegistryEntryOf(catalog, target));
+}
+function deferredPluginEntries(catalog, boot) {
+  return onDemandPluginEntries(catalogPluginRegistryEntries(catalog), boot).filter(isActivatedOnDemand);
+}
+const PLUGIN_GRAPH_CHUNK_ROWS = 16;
+class PlaygroundBootPlanner {
+  catalog;
+  variant;
+  targets;
+  defaultAppId;
+  registryPluginId;
+  hostMode;
+  rows = [];
+  reused;
+  cursor = 0;
+  phase = "rows";
+  expanded = [];
+  order = [];
+  errors = [];
+  constructor(catalog, variant, session, registrySelection = "variant") {
+    this.catalog = catalog;
+    this.variant = variant;
+    this.defaultAppId = resolvePlaygroundDefaultAppId(catalog, variant);
+    this.registryPluginId = resolvePluginRegistryId(catalog, variant);
+    this.hostMode = registrySelection === "all" || resolvePluginHostConfig(catalog, variant) !== void 0;
+    this.targets = [...catalog.plugins, ...catalog.extensions];
+    if (session?.variant === variant) {
+      this.reused = { variant, defaultAppId: session.defaultAppId ?? this.defaultAppId, plugins: session.plugins, dependencyErrors: [] };
+      this.phase = "done";
+    }
+  }
+  /** 🏷️ The chunk `step()` will perform next, as a boot-progress stage id. */
+  stage() {
+    return this.phase === "rows" ? `plugin-graph:rows ${Math.min(this.cursor + PLUGIN_GRAPH_CHUNK_ROWS, this.targets.length)}/${this.targets.length}` : `plugin-graph:${this.phase}`;
+  }
+  /** 🧮️ How far the plan is, in `[0, 1]` — a boot-progress share, not a fuel reading. */
+  completion() {
+    if (this.phase === "done") return 1;
+    if (this.phase === "rows") return this.targets.length === 0 ? 0.8 : this.cursor / this.targets.length * 0.8;
+    return this.phase === "closure" ? 0.85 : 0.95;
+  }
+  /** ⏭️ Performs ONE chunk and answers whether the plan needs more. Never throws: a dependency
+   * fault leaves its entry out of the plan and is reported through `dependencyErrors`. */
+  step() {
+    if (this.phase === "rows") {
+      const end = Math.min(this.cursor + PLUGIN_GRAPH_CHUNK_ROWS, this.targets.length);
+      for (; this.cursor < end; this.cursor++) {
+        this.rows.push(pluginRegistryEntryOf(this.catalog, this.targets[this.cursor]));
+      }
+      if (this.cursor >= this.targets.length) this.phase = "closure";
+      return true;
+    }
+    if (this.phase === "closure") {
+      const guests = findPlaygroundVariant(this.catalog, this.variant)?.guests;
+      this.expanded = guests ? expandPluginRegistry(this.rows, [this.registryPluginId, ...guests]) : expandPluginRegistry(this.rows, this.hostMode ? void 0 : this.registryPluginId, this.hostMode);
+      this.phase = "order";
+      return true;
+    }
+    if (this.phase === "order") {
+      const resolved = orderPluginRegistryEntries(this.expanded);
+      this.order = resolved.order;
+      this.errors = resolved.errors;
+      this.phase = "done";
+      return false;
+    }
+    return false;
+  }
+  /** 🏁️ The finished plan. Drives any remaining chunks itself, so a caller that stops slicing
+   * still gets a complete plan. */
+  finish() {
+    while (this.phase !== "done") this.step();
+    return this.reused ?? { variant: this.variant, defaultAppId: this.defaultAppId, plugins: this.order, dependencyErrors: this.errors };
+  }
+}
+function resolvePlaygroundBoot(catalog, variant, session) {
+  return new PlaygroundBootPlanner(catalog, variant, session).finish();
+}
+function resolvePluginHostConfig(catalog, playgroundPluginId) {
+  const variant = findPlaygroundVariant(catalog, playgroundPluginId);
+  if (variant?.app !== void 0) return void 0;
+  const registryId = variant?.pluginId ?? playgroundPluginId;
+  return catalog.hosts.find((entry) => entry.pluginId === registryId);
+}
 let queueTask;
 let ownersOf;
 let closeOwner;
@@ -3215,79 +3779,108 @@ class NumericIndexEdit {
   }
 }
 export {
-  sameStagedFormToken as $,
-  writeVecBytes as A,
-  readVecBytes as B,
-  matchesEncoding as C,
-  decodeLocalDocumentBackboneBatch as D,
+  descriptorPackageMemory as $,
+  pluginDescriptorUrl as A,
+  SHELL_LOCALES as B,
+  blake3Hex as C,
+  versionSatisfies as D,
   EDIT_MAXIMUM_BYTES as E,
-  directRouteUrl as F,
-  fetchDescriptorManifest as G,
-  descriptorPackageAssets as H,
-  descriptorPackageComponents as I,
-  descriptorPackageMemory as J,
-  resolveWorld3dText as K,
-  world3dScalarLegend as L,
-  world3dPickTargets as M,
+  installPageRuntimeAssets as F,
+  readByteFile as G,
+  parseByteFileUrl as H,
+  validateJsonSchemaSubset as I,
+  publishedPageUrl as J,
+  decodeDiagnosticControlled as K,
+  readBool as L,
+  MODULE_PLUGIN_ROUTE as M,
   NumericIndex as N,
-  world3dSectionClipPlane as O,
-  WORLD3D_COLOR_RAMPS as P,
-  world3dScalarFieldColorBytes as Q,
-  isShellTerminology as R,
+  writeVarintU64Exact as O,
+  readVarintU64Exact as P,
+  writeVecBytes as Q,
+  readVecBytes as R,
   SemioFaultError as S,
-  SHELL_TERMINOLOGIES as T,
-  parseWorld3dAnnotationLayer as U,
+  matchesEncoding as T,
+  decodeLocalDocumentBackboneBatch as U,
   ValueError as V,
-  WORLD3D_SCALAR_NO_DATA_HEX as W,
-  parseWorld3dScalarField as X,
-  parseWorld3dModellingOptions as Y,
-  STAGED_FORM_BODY_LIMITS as Z,
+  directRouteUrl as W,
+  fetchDescriptorManifest as X,
+  descriptorPackageAssets as Y,
+  descriptorPackageComponents as Z,
   __vitePreload as _,
-  readStr as a,
-  STAGED_FORM_EVENT_ACTION as a0,
-  STAGED_FORM_PAGE_ACTION as a1,
-  applyStagedFormPageBinding as a2,
-  applyStagedFormBinding as a3,
-  stagedFormValue as a4,
-  STAGED_FORM_STATUS_EXTENSION as a5,
-  stagedFormToken as a6,
-  readPublishedPageOrigins as a7,
-  expandPluginRegistry as a8,
-  Blake3Hasher as a9,
-  byteFileUrl as aa,
-  byteLink as ab,
-  byteLinks as ac,
-  writeByteFile as ad,
-  BYTE_CHUNK_BYTES as ae,
-  descriptorIoEntries as af,
-  requiredDependencies as ag,
-  dependsOnToPluginDependencies as ah,
-  onDemandPluginEntries as ai,
-  isActivatedOnDemand as aj,
-  pluginDescriptorUrl as ak,
-  readBytes as b,
-  parseStoredReferenceLine as c,
-  dialectCoordinate as d,
-  writeStr as e,
-  writeBool as f,
-  writeBytes as g,
-  writeF64 as h,
-  readF64 as i,
-  packageComponentForApp as j,
-  fetchPackageAssets as k,
-  SHELL_LOCALES as l,
-  installPageRuntimeAssets as m,
-  blake3Hex as n,
+  parseModuleDirectories as a,
+  resolveWorld3dText as a0,
+  world3dPickTargets as a1,
+  world3dSectionClipPlane as a2,
+  world3dScalarLegend as a3,
+  WORLD3D_SCALAR_NO_DATA_HEX as a4,
+  WORLD3D_COLOR_RAMPS as a5,
+  world3dScalarFieldColorBytes as a6,
+  isShellTerminology as a7,
+  SHELL_TERMINOLOGIES as a8,
+  parseWorld3dAnnotationLayer as a9,
+  validatePluginDependencyGraph as aA,
+  consumedTopicsForApp as aB,
+  publishProgramContributionsInstalledV1 as aC,
+  scopeContributionsJson as aD,
+  artifactRefUri as aE,
+  Blake3Hasher as aF,
+  byteFileUrl as aG,
+  writeByteFile as aH,
+  BYTE_CHUNK_BYTES as aI,
+  resolveLayoutForMode as aJ,
+  descriptorIoEntries as aK,
+  validPluginTags as aL,
+  schemaModule as aM,
+  MODULE_VENDOR_DIRECTORY as aN,
+  parseWorld3dScalarField as aa,
+  parseWorld3dModellingOptions as ab,
+  PlaygroundBootPlanner as ac,
+  byteLink as ad,
+  byteLinks as ae,
+  storedReferenceLine as af,
+  STAGED_FORM_BODY_LIMITS as ag,
+  sameStagedFormToken as ah,
+  STAGED_FORM_EVENT_ACTION as ai,
+  STAGED_FORM_PAGE_ACTION as aj,
+  applyStagedFormPageBinding as ak,
+  applyStagedFormBinding as al,
+  stagedFormValue as am,
+  stagedRevisionAdmitted as an,
+  STAGED_FORM_STATUS_EXTENSION as ao,
+  stagedFormToken as ap,
+  resolvePluginHostConfig as aq,
+  readPublishedPageOrigins as ar,
+  expandPluginRegistry as as,
+  resolvePluginRegistryId as at,
+  requiredDependencies as au,
+  onDemandPluginEntries as av,
+  resolvePlaygroundDefaultAppId as aw,
+  catalogPluginRegistryEntries as ax,
+  deferredPluginEntries as ay,
+  pluginGraphErrorMessage as az,
+  MODULE_BRIDGE_FILE as b,
+  MODULE_EXTENSION_ROUTE as c,
+  admitPluginCatalogV1 as d,
+  pluginCatalogV1 as e,
+  parseArtifactRef as f,
+  parseDialectCoordinate as g,
+  dialectCoordinate as h,
+  resolvePluginLoadOrder as i,
+  readVarintU64 as j,
+  readStr as k,
+  readBytes as l,
+  moduleDirectoryName as m,
+  parseStoredReferenceLine as n,
   onDemandActivationClosure as o,
-  parseDialectCoordinate as p,
-  parseByteFileUrl as q,
-  readVarintU64 as r,
-  readByteFile as s,
-  publishedPageUrl as t,
-  decodeDiagnosticControlled as u,
-  validateJsonSchemaSubset as v,
+  parseInstallationDirectoryV1 as p,
+  writeStr as q,
+  resolvePlaygroundBoot as r,
+  writeBytes as s,
+  writeBool as t,
+  writeF64 as u,
+  readF64 as v,
   writeVarintU64 as w,
-  readBool as x,
-  writeVarintU64Exact as y,
-  readVarintU64Exact as z
+  packageComponentForApp as x,
+  fetchPackageAssets as y,
+  dependsOnToPluginDependencies as z
 };

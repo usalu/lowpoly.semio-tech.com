@@ -1,5 +1,5 @@
 /** @generated semio actor jco component bridge */
-const U64=0xffffffffffffffffn;const currencies=[["maximumItems","copiedItems"],["maximumCopyBytes","copiedBytes"],["maximumCapacityBytes","retainedCapacityBytes"],["maximumReleaseBytes","releasedBytes"]];const ORIGINAL_SELF_ISSUED_GRANT={"maximumItems":1048576,"maximumCopyBytes":67108864,"maximumCapacityBytes":67108864,"maximumReleaseBytes":67108864,"maximumDepth":64};const ORIGINAL_JOB_WORK_FUEL=16777216;const ORIGINAL_JOB_OUTPUT_PAGE_BYTES=16384;const ORIGINAL_JOB_CONTROL_WALL_US=30000000n;const ORIGINAL_JOB_PENDING_PAGES=1024;const ORIGINAL_STOCK_LOW_WATER=4;const ORIGINAL_STOCK_FLOOR=16;const ORIGINAL_STOCK_DEFERRAL=1024;const ORIGINAL_STOCK_RESERVE=32;const ORIGINAL_STOCK_STARVATION=8;const ORIGINAL_SELF_ISSUED_ELAPSED_US=4503599627370496n;function amount(value) {
+const U64=0xffffffffffffffffn;const currencies=[["maximumItems","copiedItems"],["maximumCopyBytes","copiedBytes"],["maximumCapacityBytes","retainedCapacityBytes"],["maximumReleaseBytes","releasedBytes"]];const ORIGINAL_SELF_ISSUED_GRANT={"maximumItems":1048576,"maximumCopyBytes":67108864,"maximumCapacityBytes":67108864,"maximumReleaseBytes":67108864,"maximumDepth":64};const ORIGINAL_TURN_LOAN_FUEL=1000000;const ORIGINAL_JOB_WORK_FUEL=16777216;const ORIGINAL_JOB_OUTPUT_PAGE_BYTES=16384;const ORIGINAL_JOB_CONTROL_WALL_US=30000000n;const ORIGINAL_JOB_PENDING_PAGES=1024;const ORIGINAL_STOCK_LOW_WATER_NUMERATOR=7;const ORIGINAL_STOCK_LOW_WATER_DENOMINATOR=8;const ORIGINAL_STOCK_FLOOR=16;const ORIGINAL_STOCK_DEFERRAL=1024;const ORIGINAL_STOCK_RESERVE=32;const ORIGINAL_STOCK_STARVATION=8;const ORIGINAL_SELF_ISSUED_ELAPSED_US=4503599627370496n;function amount(value) {
   if (!Number.isSafeInteger(value) || value < 0)
     throw Error("original-turn.invalid-amount");
   return value;
@@ -86,17 +86,17 @@ class OriginalOperationSource {
   get tenure() {
     return this.#tenure.operation;
   }
-  #below(divisor) {
+  #below(numerator, denominator) {
     for (const [axis] of currencies) {
-      const floor = Math.ceil(this.#tenure.grant[axis] / divisor);
+      const floor = Math.ceil(this.#tenure.grant[axis] * numerator / denominator);
       if (this.#remaining[axis] < floor)
         return [axis, this.#remaining[axis], floor];
     }
-    const floor = Math.ceil(this.#tenure.fuel / divisor);
+    const floor = Math.ceil(this.#tenure.fuel * numerator / denominator);
     return this.#fuel < floor ? ["fuel", this.#fuel, floor] : void 0;
   }
   get lowWater() {
-    return this.#below(ORIGINAL_STOCK_LOW_WATER) !== void 0;
+    return this.#below(ORIGINAL_STOCK_LOW_WATER_NUMERATOR, ORIGINAL_STOCK_LOW_WATER_DENOMINATOR) !== void 0;
   }
   get reserveFuel() {
     return Math.ceil(this.#tenure.fuel / ORIGINAL_STOCK_RESERVE);
@@ -106,7 +106,7 @@ class OriginalOperationSource {
   }
   requireStock(cause) {
     this.#reserved = !0;
-    const below = this.#below(ORIGINAL_STOCK_FLOOR);
+    const below = this.#below(1, ORIGINAL_STOCK_FLOOR);
     if (below !== void 0)
       throw new OriginalStockExhausted(below[0], BigInt(below[1]), BigInt(below[2]), cause);
     if (this.operationClockUs() >= this.deadlineUs)
@@ -329,7 +329,7 @@ const actorInputWire=(function createActorInputWireV1() {
   };
 })();
 function originalContextBudgetWit(turn) {
-  return { input: originalTurnWit(turn), retainedPolicy: originalGrantWit(turn.input.grant), fuel: BigInt(turn.budgetFuel), deadlineUs: turn.deadlineUs, cancelled: !1 };
+  return { input: originalTurnWit(turn), retainedPolicy: originalGrantWit(turn.input.grant), fuel: BigInt(Math.min(turn.budgetFuel, ORIGINAL_TURN_LOAN_FUEL)), deadlineUs: turn.deadlineUs, cancelled: !1 };
 }
 function originalJobWallUs(budget) {
   return budget === void 0 ? ORIGINAL_JOB_CONTROL_WALL_US : BigInt(budget.deadlineMs) * 1000n;
@@ -544,7 +544,7 @@ class OriginalStockSuccession {
   #reactor;
   #kernel;
   #held;
-  #jobs = new Set;
+  #jobs = new Map;
   #successor;
   #refusal;
   #wait = 0;
@@ -562,11 +562,16 @@ class OriginalStockSuccession {
     return this.#refusal;
   }
   started(job) {
-    this.#jobs.add(job);
+    this.#jobs.set(job, [this.#source.retainedRemaining, this.#source.fuelRemaining]);
   }
   settled(job) {
+    const before = this.#jobs.get(job);
     this.#jobs.delete(job);
     this.#wait = 0;
+    if (!before)
+      return;
+    const [grant, fuel] = before, left = this.#source.retainedRemaining;
+    console.debug(`[original-stock] job ${job} spent items=${grant.maximumItems - left.maximumItems} copy=${grant.maximumCopyBytes - left.maximumCopyBytes} capacity=${grant.maximumCapacityBytes - left.maximumCapacityBytes} release=${grant.maximumReleaseBytes - left.maximumReleaseBytes} fuel=${fuel - this.#source.fuelRemaining}`);
   }
   observeTurn(fruitless) {
     this.#fruitless = fruitless ? this.#fruitless + 1 : 0;
@@ -878,7 +883,7 @@ const {admitActorCodecRequestV1,admitActorCodecAnswerV1,actorCodecAnswer:codecAn
   }
   return { admitActorCodecRequestV1, admitActorCodecAnswerV1, actorCodecAnswer };
 })();
-const HOST_CHANNEL = 27;
+const HOST_CHANNEL = 28;
 const admitGuestChannelVersion = function admitGuestChannelVersion(guest, host) {
   if (guest === host)
     return null;
@@ -1017,6 +1022,19 @@ function nativeRefusalError(failure, detail) {
   return failure instanceof Error ? failure : undefined;
 }
 
+function refusedKind(refusal) {
+  const value = optionValue(refusal);
+  return typeof value === "string" ? value : value?.tag;
+}
+
+function refusedTurnError(error, kind) {
+  if (kind === undefined || kind === "invariant-violated" || typeof error !== "object" || error === null) return error;
+  const code = kind === "work-limit" || kind === "ownership-limit" || kind === "depth-limit" ? "turn.demand-exceeds-turn" : kind === "allocation-failed" ? "turn.out-of-memory" : "turn.operation-refused";
+  error.refusedTurn = true;
+  error.fault = { origin: "framework", code, severity: "error", message: String(error.message), scope: {}, retryable: true };
+  return error;
+}
+
 const COMPONENT_BASES = new Map([["0","s"],["1","e"],["2","m"],["3","i"],["4","o"],["5","_"],["6","h"],["7","u"],["8","b"],["9","_"],["10","l"],["11","o"],["12","w"],["13","p"],["14","o"],["15","l"],["16","y"],["17","_"],["18","c"],["19","o"],["20","m"],["21","p"],["22","o"],["23","n"],["24","e"],["25","n"],["26","t"],["27","."],["28","w"],["29","a"],["30","s"],["31","m"]]);
 const COMPONENT_RECEIPTS = new Map([]);
 
@@ -1059,17 +1077,21 @@ async function contentAddressedCoreUrl(base, name) {
   return url.href;
 }
 
-export async function createActorApi(actorId, activationGeneration, originalAdmission, operationClockUs, originalReturn, coreModule, component = null, guestTrace = false) {
+export async function createActorApi(actorId, activationGeneration, acquireOriginal, operationClockUs, coreModule, component = null, guestTrace = false) {
   if (typeof activationGeneration !== "bigint" || activationGeneration <= 0n || activationGeneration > 0xffffffffffffffffn) throw new Error("actor-close.invalid-activation-generation");
+  if (typeof acquireOriginal !== "function") throw new Error("original-bootstrap.activation-acquisition-required");
   if (typeof coreModule !== "function") throw new Error("actor-core-module.loader-required");
   const base = componentBaseFor(component);
   const [hostModule, factory] = await Promise.all([import(versionedUrl("./🟨️.js")), import(versionedUrl("./" + base + ".js"))]);
   if (typeof factory.instantiate !== "function" || typeof hostModule.createActorHost !== "function") throw new Error("actor-component.not-a-factory: the staged component must be a jco instantiation factory (--instantiation async) with a host factory");
   const hostShim = hostModule.createActorHost(actorId, activationGeneration);
   const recorder = guestTrace === true ? guestTraceRecorder({ actorId, activationGeneration, component, wasmSha256: await componentWasmSha256(base) }, GUEST_TRACE_MAXIMUM_CALLS) : undefined;
-  const instance = await factory.instantiate(async (name) => coreModule(await contentAddressedCoreUrl(base, name)), { ...factory.wasiImports, "./🟨️.js": recorder ? recorder.host(hostShim) : hostShim });
+  const instance = await factory.instantiate(async (name) => coreModule(await contentAddressedCoreUrl(base, name)), { ...hostShim.__shortcutImports(factory.wasiImports), "./🟨️.js": recorder ? recorder.host(hostShim) : hostShim });
   const { reactor, jobs, checkpoint, describe, codec } = pluginStagedGuest(recorder ? recorder.exports(instance) : instance);
   hostShim.__bindOriginalClock(operationClockUs);
+  const channelRefusal = admitGuestChannelVersion(await reactor.channelVersion(), HOST_CHANNEL);
+  if (channelRefusal !== null) throw Object.assign(new Error(`${channelRefusal.code}: ${channelRefusal.message}`), { fault: channelRefusal });
+  const { admission: originalAdmission, returned: originalReturn } = acquireOriginal();
   const originalSource = new OriginalOperationSource(originalAdmission, () => hostShim.operationClockUs());
   let refusalDetail;
   const terminalPollErrors = new WeakSet();
@@ -1099,6 +1121,8 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
     await prepareExclusive(cleanup);
     return run();
   });
+  const PENDING_STARVATION_PERIOD = 264, PENDING_STARVATION_AFTER = 256;
+  let pendingTurns = 0;
   let contextReady = false;
   let jobsStarted = false;
   const runFundedJob = (budget, run, cleanup = false) => originalSourceJob(originalSource, (receipt) => originalReturn.receipt(receipt), originalJobWallUs(budget), run, cleanup);
@@ -1110,7 +1134,7 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
     try { call = await reactor.admitActorInput(wireBytes, originalContextBudgetWit(turn)); }
     catch (failure) { originalSource.holdNativeRefusal(failure); originalReturn.hold(failure); throw failure; }
     receiveOriginal(call, call.workUnitsSpent);
-    if (optionValue(call.refusal) !== undefined || !call.ready || call.disposition === "returned") throw Object.assign(new Error("original-turn.input-refused: refusal=" + JSON.stringify(optionValue(call.refusal) ?? null) + " ready=" + call.ready + " disposition=" + call.disposition + " wireBytes=" + (wireBytes?.length ?? 0) + " grant=" + JSON.stringify(turn.input.grant, (k, v) => typeof v === "bigint" ? v.toString() : v)), { originalCall: call });
+    if (optionValue(call.refusal) !== undefined || !call.ready || call.disposition === "returned") throw refusedTurnError(Object.assign(new Error("original-turn.input-refused: refusal=" + JSON.stringify(optionValue(call.refusal) ?? null) + " ready=" + call.ready + " disposition=" + call.disposition + " wireBytes=" + (wireBytes?.length ?? 0) + " grant=" + JSON.stringify(turn.input.grant, (k, v) => typeof v === "bigint" ? v.toString() : v)), { originalCall: call }), refusedKind(call.refusal));
   }
   const unreceipted = (wire, call) => exclusive(async () => {
     if (wire !== undefined) await admitWire(wire);
@@ -1129,7 +1153,7 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
     const turn = originalSource.issue();
     const call = await reactor[method](originalContextBudgetWit(turn));
     receiveOriginal(call, call.workUnitsSpent);
-    if (optionValue(call.refusal) !== undefined) throw Object.assign(new Error("original-turn.context-refused"), { originalCall: call });
+    if (optionValue(call.refusal) !== undefined) throw refusedTurnError(Object.assign(new Error("original-turn.context-refused"), { originalCall: call }), refusedKind(call.refusal));
     return call;
   }
   async function admitContext() {
@@ -1139,8 +1163,6 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
       if (!contextReady && call.spent.copiedItems === 0n && call.spent.copiedBytes === 0n && call.spent.retainedCapacityBytes === 0n && call.spent.releasedBytes === 0n) throw Object.assign(new Error("original-turn.context-held"), { originalCall: call });
     }
   }
-  const channelRefusal = admitGuestChannelVersion(await reactor.channelVersion(), HOST_CHANNEL);
-  if (channelRefusal !== null) throw Object.assign(new Error(`${channelRefusal.code}: ${channelRefusal.message}`), { fault: channelRefusal });
   return {
     originalSource,
     isTerminalPollError: (error) => typeof error === "object" && error !== null && terminalPollErrors.has(error),
@@ -1184,13 +1206,14 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
         if (typeof budget.fuel === "number" && budget.fuel > 0 && BigInt(budget.fuel) < slice.fuel) slice.fuel = BigInt(budget.fuel);
         result = await reactor.poll(slice);
       } catch (failure) {
-        let semantic = false;
+        let semantic = false, unmet = false;
         try {
           const receipt = failure?.payload ?? failure;
           const accounted = !!(receipt && receipt.input && receipt.spent && typeof receipt.workUnitsSpent === "bigint");
           if (accounted) receiveOriginal(receipt, receipt.workUnitsSpent);
           const refusal = receipt?.failure;
           semantic = accounted && refusal?.tag === "semantic";
+          unmet = accounted && refusal?.tag === "authority" && refusal.val === "work-limit";
           const typed = accounted && ((refusal?.tag === "authority" && refusal.val === "work-limit") || refusal?.tag === "semantic");
           if (!typed && originalSource.nativeRefusal === undefined) { originalSource.holdNativeRefusal(failure); originalReturn.hold(failure); }
         } finally {
@@ -1201,7 +1224,7 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
         if (originalSource.nativeRefusal === undefined) {
           const error = nativeRefusalError(failure, detail) ?? failure;
           if (semantic && typeof error === "object" && error !== null) terminalPollErrors.add(error);
-          throw error;
+          throw unmet ? refusedTurnError(error, "work-limit") : error;
         }
         refusalDetail ??= detail;
         throw nativeRefusalError(failure, refusalDetail) ?? failure;
@@ -1210,7 +1233,11 @@ export async function createActorApi(actorId, activationGeneration, originalAdmi
       try { receiveOriginal(result.retainedReceipt, result.retainedReceipt.workUnitsSpent); }
       finally { raw = hostShim.__returnOriginal(turn); if (raw !== undefined) { originalSource.holdProducerRefusal(raw); originalReturn.hold(raw); } }
       if (raw !== undefined) throw Object.assign(new Error("original-turn.producer-held"), { originalProducer: raw });
-      succession.observeTurn(result.status?.tag === "more-work" && Object.values(result.retainedReceipt.spent).every((amount) => amount === 0n) && result.effects.length === 0 && result.uiPatches.length === 0 && optionValue(result.lifecycleReceipt) === undefined && normalizeCommandIngress(result.commandIngress).tag === "idle");
+      const ingress = normalizeCommandIngress(result.commandIngress).tag;
+      pendingTurns = ingress === "command-pending" ? pendingTurns + 1 : 0;
+      const waiting = pendingTurns > 0 && (pendingTurns - 1) % PENDING_STARVATION_PERIOD >= PENDING_STARVATION_AFTER;
+      const idle = ingress === "idle" && Object.values(result.retainedReceipt.spent).every((amount) => amount === 0n);
+      succession.observeTurn(result.status?.tag === "more-work" && (waiting || idle) && result.effects.length === 0 && result.uiPatches.length === 0 && optionValue(result.lifecycleReceipt) === undefined);
       return { ...result, nextWake: optionValue(result.nextWake) ?? null, lifecycleReceipt: lifecycleReceipt(result.lifecycleReceipt, activationGeneration), uiPatchReceipt: uiPatchReceipt(result, activationGeneration), commandIngress: normalizeCommandIngress(result.commandIngress) };
     }),
     startJob: async (job, kind, input) => fundedJob(undefined, async (funds) => { jobsStarted = true; await funds.start({ reactor, jobs }, job, kind, input); succession.started(job); }),
